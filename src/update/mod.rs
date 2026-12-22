@@ -2,6 +2,7 @@
 //! It never edits a compose file: it moves a local tag and asks compose to recreate.
 
 mod apply;
+mod backup;
 mod check;
 mod compose;
 mod deploy;
@@ -10,12 +11,13 @@ mod recover;
 mod rules;
 
 pub use apply::{apply, preflight};
+pub use backup::back_up_and_apply;
 pub use check::{Mode, run};
 pub use compose::release_hold;
 pub use deploy::deploy;
 pub use manual::{restart, rollback, rollback_locked, set_held};
 pub use recover::recover;
-pub use rules::{lane, stateful};
+pub use rules::{backup_fresh, lane, stateful};
 
 use crate::App;
 use crate::docker::{self, Container};

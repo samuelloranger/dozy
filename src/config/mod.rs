@@ -54,6 +54,9 @@ pub struct Config {
     pub backup_dir: Option<PathBuf>,
     #[serde(default = "default_backup_age")]
     pub backup_max_age: String,
+    /// Makes those dumps on request. With it, the page offers "back up, then apply".
+    /// Read from dozy.toml only: the settings page cannot set a command.
+    pub backup_command: Option<Vec<String>>,
     #[serde(default)]
     pub webhooks: Vec<Webhook>,
     #[serde(default)]
@@ -118,6 +121,9 @@ impl Config {
         duration(&config.interval)?;
         config.checkpoint_seconds()?;
         duration(&config.backup_max_age)?;
+        if config.backup_command.as_ref().is_some_and(|c| c.is_empty()) {
+            bail!("backup_command is empty");
+        }
         if let Some(at) = &config.update_at {
             chrono::NaiveTime::parse_from_str(at, "%H:%M").context("update_at must be HH:MM")?;
         }

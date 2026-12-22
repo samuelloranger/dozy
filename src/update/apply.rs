@@ -20,6 +20,15 @@ pub(super) struct Change {
 
 /// Everything that must be true to apply, checked without changing anything.
 pub async fn preflight(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Container>)> {
+    let (u, containers) = waiting(app, id).await?;
+    if stateful(app, &u.key) && !backup_fresh(app, &u.key) {
+        bail!("no fresh backup");
+    }
+    Ok((u, containers))
+}
+
+/// The same, the age of the backup left aside.
+pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Container>)> {
     if stopping(app) {
         bail!("shutting down");
     }
@@ -34,9 +43,6 @@ pub async fn preflight(app: &App, id: i64) -> Result<(Update, BTreeMap<String, C
     }
     if lane(app, c) == Lane::Never {
         bail!("excluded");
-    }
-    if stateful(app, &u.key) && !backup_fresh(app, &u.key) {
-        bail!("no fresh backup");
     }
     Ok((u, containers))
 }

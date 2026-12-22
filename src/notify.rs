@@ -35,6 +35,7 @@ pub fn reason(code: &str) -> &str {
         "major version" => "version majeure",
         "breaking changes" => "changement cassant",
         "no fresh backup" => "pas de sauvegarde récente",
+        "backup failed" => "la sauvegarde a échoué, le détail est dans le journal de Dozy",
         "no summary" => "résumé indisponible",
         "apply failed" => "la mise à jour n’a pas pu s’appliquer",
         "never started" => "le conteneur n’a jamais démarré",

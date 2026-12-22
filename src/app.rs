@@ -3,6 +3,7 @@
 use crate::config::{Brain, Config};
 use crate::store::Store;
 use anyhow::{Context, Result};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -15,6 +16,10 @@ pub struct App {
     pub config_path: PathBuf,
     /// One look for new images at a time.
     pub running: tokio::sync::Mutex<()>,
+    /// Updates waiting for their backup to finish, then being applied.
+    pub backing_up: std::sync::Mutex<HashSet<i64>>,
+    /// One run of the backup command at a time.
+    pub backup_run: tokio::sync::Mutex<()>,
     /// Set when the process is asked to stop: nothing new starts.
     pub stopping: AtomicBool,
     /// Signalled by the settings page: stop cleanly and let the service manager start again.
@@ -41,6 +46,8 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         http,
         config_path: path,
         running: Default::default(),
+        backing_up: Default::default(),
+        backup_run: Default::default(),
         stopping: AtomicBool::new(false),
         reload: Default::default(),
     })

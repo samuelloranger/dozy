@@ -21,12 +21,15 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
     };
     let offsets = app.config.checkpoint_seconds()?;
     let done = app.store.checkpoints(u.id)?;
+    let busy = app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).contains(&u.id);
     let content = html! {
+        @if busy { meta http-equiv="refresh" content="5"; }
         p class="crumb" { a href="/" { "La relève" } " / " (name(&u.key)) }
         div class="title" { h1 { (name(&u.key)) " " (version(&u)) } (pill(if u.scheduled() { "scheduled" } else { &u.status })) }
-        (actions(&u))
+        @if busy { p class="lede" role="status" { "Sauvegarde en cours, la mise à jour suit. La page se rafraîchit toute seule." } }
+        @else { (actions(&app, &u)) }
         @if let Some(code) = &u.reason { p class="lede" { (reason(code)) } }
-        @if let Some(error) = &u.last_error {
+        @if let Some(error) = u.last_error.as_ref().filter(|_| !busy) {
             p class="alert" role="alert" { "La dernière tentative n’a pas abouti : " (reason(error)) "." }
         }
         div class="stack" {
@@ -46,11 +49,15 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
 }
 
 /// The buttons that fit the state of the update.
-fn actions(u: &Update) -> Markup {
+fn actions(app: &App, u: &Update) -> Markup {
+    let stale = app.config.backup_command.is_some()
+        && update::stateful(app, &u.key)
+        && !update::backup_fresh(app, &u.key);
     html! {
         @if u.status == "pending" {
             div class="btns actions" {
-                (button(u.id, "apply", "Appliquer cette version", true))
+                @if stale { (button(u.id, "backup", "Sauvegarder puis appliquer", true)) }
+                @else { (button(u.id, "apply", "Appliquer cette version", true)) }
                 (button(u.id, "hold", "Garder en attente", false))
             }
         }
@@ -183,6 +190,7 @@ pub(super) async fn act(
     match action.as_str() {
         "hold" => update::set_held(&app, id, true)?,
         "release" => update::set_held(&app, id, false)?,
+        "backup" => update::back_up_and_apply(app, id),
         // Slow: the page shows the progress instead of waiting. What can be refused is checked first.
         "apply" | "rollback" => {
             if action == "apply"

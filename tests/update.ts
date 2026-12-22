@@ -125,6 +125,7 @@ checkpoints = ["10s", "14s", "20s", "30s"]
 digest_at = "00:00"
 default_lane = "auto"
 backup_dir = "${join(root, "backups")}"
+backup_command = ["sh", "-c", "sleep 3; echo dump > ${join(root, "backups/db/stale_now.dump")}"]
 
 [ntfy]
 url = "http://127.0.0.1:${ntfy.port}"
@@ -209,6 +210,11 @@ lane = "ask"
   const stale = latest("dozye2e/stale");
   await post(`/update/${stale.id}/apply`, { csrf: token_ });
   check("a refused apply says why on the page", (await page(`/update/${stale.id}`)).includes("pas de sauvegarde récente"));
+  check("the page offers to back up first", (await page(`/update/${stale.id}`)).includes("Sauvegarder puis appliquer"));
+  await post(`/update/${stale.id}/backup`, { csrf: token_ });
+  check("the page says the backup is running", (await page(`/update/${stale.id}`)).includes("Sauvegarde en cours"));
+  await Bun.sleep(9000);
+  check("backed up, then applied", (await running("dozye2e", "stale")).image === next.stale && latest("dozye2e/stale")?.status === "watching", latest("dozye2e/stale"));
 
   const major = latest("dozye2e/major");
   check("approve from the page", (await post(`/update/${major.id}/apply`, { csrf: token_ })).status === 303);

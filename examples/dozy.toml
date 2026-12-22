@@ -7,6 +7,12 @@ language = "en"
 # auth_header = "Remote-User"
 # heartbeat_url = "https://monitor.example.net/api/push/…"
 
+# Where your backup job writes its dumps, and the command that runs it. With the command,
+# the page offers to back up first when a dump is too old.
+# backup_dir = "/srv/backups"
+# backup_max_age = "24h"
+# backup_command = ["/srv/backup.sh"]
+
 # [ntfy]
 # url = "https://ntfy.example.net"
 # topic = "updates"
@@ -19,3 +25,6 @@ language = "en"
 # probe = "http://127.0.0.1:8080/health"
 # notes = "github:owner/repo"
 # ignore = false
+
+# [services."project/database-app"]
+# backup = "postgres/app_"     # prefix of its dumps under backup_dir

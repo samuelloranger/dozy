@@ -9,6 +9,7 @@ Without `update_at`, Dozy only observes. With it, once a day Dozy pulls the imag
 summarizes what is new **before** applying, keeps the previous image in a stopped `dozy-hold-*` container
 and recreates the service. It waits for you on a major version, a breaking change, or missing backup.
 A stateless service that fails right away is rolled back. Compose files are never edited.
+With `backup_command` set, the page of an update whose dump is too old offers to back up first.
 
 ```sh
 dozy update --dry-run    # what the next run would do

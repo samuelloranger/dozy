@@ -25,7 +25,7 @@ fn min_age(app: &App, key: &str) -> i64 {
 }
 
 /// A non-empty dump for this service, younger than `backup_max_age`.
-pub(super) fn backup_fresh(app: &App, key: &str) -> bool {
+pub fn backup_fresh(app: &App, key: &str) -> bool {
     let Some(prefix) = app.config.services.get(key).and_then(|s| s.backup.as_deref()) else { return false };
     let Some(base) = &app.config.backup_dir else { return false };
     let Ok(max_age) = crate::config::duration(&app.config.backup_max_age) else { return false };
