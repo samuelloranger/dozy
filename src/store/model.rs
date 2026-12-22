@@ -1,0 +1,106 @@
+//! The rows, and how an update is read back from one.
+
+use rusqlite::Row;
+
+#[derive(Debug, Clone, Default)]
+pub struct Update {
+    pub id: i64,
+    pub key: String,
+    pub image_ref: String,
+    pub from_image: String,
+    pub to_image: String,
+    pub from_version: Option<String>,
+    pub to_version: Option<String>,
+    pub from_revision: Option<String>,
+    pub to_revision: Option<String>,
+    pub source: Option<String>,
+    pub applied_at: i64,
+    pub detected_at: i64,
+    pub status: String,
+    pub reason: Option<String>,
+    pub stop_requested: bool,
+    pub probe_failures: i64,
+    pub probe_successes: i64,
+    pub next_checkpoint: i64,
+    pub decided_at: Option<i64>,
+    pub log_excerpt: Option<String>,
+    pub notes_url: Option<String>,
+    pub notes_kind: Option<String>,
+    pub summary: Option<String>,
+    pub risk: Option<String>,
+    pub breaking: Vec<String>,
+    pub brain_error: Option<String>,
+    pub attempts: i64,
+    /// `observed` (someone else applied it), `dozy` or `deploy`.
+    pub origin: String,
+    pub target_digest: Option<String>,
+    /// Why the last attempt to act on it did not go through.
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Deploy {
+    pub name: String,
+    pub at: i64,
+    pub outcome: Option<String>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewTag {
+    pub key: String,
+    pub current: String,
+    pub latest: String,
+}
+
+impl Update {
+    /// Waiting for the next run, not for the owner.
+    pub fn scheduled(&self) -> bool {
+        self.status == "pending" && matches!(self.reason.as_deref(), Some("found on request" | "maturing"))
+    }
+
+    /// Something that happened to a running service (as opposed to waiting, or a finished job).
+    pub fn happened(&self) -> bool {
+        !matches!(self.status.as_str(), "pending" | "held" | "done")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Checkpoint {
+    pub position: i64,
+    pub at: i64,
+    pub result: String,
+    pub restarts: Option<i64>,
+    pub health: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Known {
+    pub key: String,
+    pub image_id: String,
+    pub version: Option<String>,
+    pub revision: Option<String>,
+    pub source: Option<String>,
+    pub health: String,
+    pub state: String,
+    pub image_ref: String,
+}
+
+pub(super) const UPDATE_COLUMNS: &str = "id, key, image_ref, from_image, to_image, from_version, to_version, from_revision, \
+  to_revision, source, applied_at, detected_at, status, reason, stop_requested, probe_failures, probe_successes, \
+  next_checkpoint, decided_at, log_excerpt, notes_url, notes_kind, summary, risk, breaking, brain_error, attempts, \
+  origin, target_digest, last_error";
+
+pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
+    let breaking: Option<String> = r.get(24)?;
+    Ok(Update {
+        id: r.get(0)?, key: r.get(1)?, image_ref: r.get(2)?, from_image: r.get(3)?, to_image: r.get(4)?,
+        from_version: r.get(5)?, to_version: r.get(6)?, from_revision: r.get(7)?, to_revision: r.get(8)?,
+        source: r.get(9)?, applied_at: r.get(10)?, detected_at: r.get(11)?, status: r.get(12)?, reason: r.get(13)?,
+        stop_requested: r.get(14)?, probe_failures: r.get(15)?, probe_successes: r.get(16)?,
+        next_checkpoint: r.get(17)?, decided_at: r.get(18)?, log_excerpt: r.get(19)?, notes_url: r.get(20)?,
+        notes_kind: r.get(21)?, summary: r.get(22)?, risk: r.get(23)?,
+        breaking: breaking.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+        brain_error: r.get(25)?, attempts: r.get(26)?, origin: r.get(27)?, target_digest: r.get(28)?, last_error: r.get(29)?,
+    })
+}

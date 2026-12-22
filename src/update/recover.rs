@@ -1,0 +1,52 @@
+//! Finishing or undoing a change that a dead process left half done.
+
+use super::apply::Change;
+use super::compose::{remember, switch, up_and_running};
+use crate::docker::Container;
+use crate::store::Update;
+use crate::{App, notify, now};
+use anyhow::{Result, anyhow};
+
+/// An update left half done by a process that died. The caller holds the lock. In order: the new
+/// image already runs; or it can be started; or the previous one is put back. A container that
+/// exists with the right image but never started does not count.
+pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Result<()> {
+    if up_and_running(current, &u.to_image) {
+        if let Some(c) = current {
+            app.store.save_service(c, now())?;
+        }
+        return app.store.start_watch(u.id, now());
+    }
+    let change: Option<Change> = app.store.project_of(u.id)?.and_then(|p| serde_json::from_str(&p).ok());
+    let restored = match &change {
+        Some(change) => {
+            let services: Vec<&str> = change.services.iter().map(String::as_str).collect();
+            // The new container may only be waiting to be started: finish the job first.
+            if current.is_some_and(|c| c.image_id == u.to_image) {
+                let started = switch(&change.project, &u.to_image, &u.image_ref, &services).await;
+                let after = remember(app, &change.project.name, &services).await?;
+                if started.is_ok() && up_and_running(after.get(&u.key), &u.to_image) {
+                    return app.store.start_watch(u.id, now());
+                }
+            }
+            let switched = switch(&change.project, &u.from_image, &u.image_ref, &services).await;
+            let after = remember(app, &change.project.name, &services).await?;
+            match switched {
+                Ok(()) if up_and_running(after.get(&u.key), &u.from_image) => Ok(()),
+                Ok(()) => Err(anyhow!("the service is not running")),
+                Err(e) => Err(e),
+            }
+        }
+        None => Err(anyhow!("nothing recorded about this service")),
+    };
+    app.store.set_status(u.id, "failed", Some("interrupted"), now())?;
+    if let Err(e) = &restored {
+        app.store.set_error(u.id, &format!("{e:#}"))?;
+    }
+    if let Some(u) = app.store.update(u.id)?
+        && let Err(e) = notify::failure(app, &u).await
+    {
+        eprintln!("notification failed: {e:#}");
+    }
+    Ok(())
+}

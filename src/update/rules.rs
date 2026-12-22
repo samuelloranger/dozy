@@ -1,0 +1,78 @@
+//! What Dozy is allowed to do with a service: its lane, its age limit, its backups.
+
+use crate::docker::Container;
+use crate::policy::{Candidate, Lane};
+use crate::store::Update;
+use crate::{App, now};
+use std::path::Path;
+use std::time::Duration;
+
+pub fn lane(app: &App, c: &Container) -> Lane {
+    if c.opted_out {
+        return Lane::Never;
+    }
+    app.config.services.get(&c.key()).and_then(|s| s.lane).unwrap_or(app.config.default_lane)
+}
+
+pub fn stateful(app: &App, key: &str) -> bool {
+    app.config.services.get(key).is_some_and(|s| s.backup.is_some())
+}
+
+/// How long a new image waits before Dozy applies it by itself.
+fn min_age(app: &App, key: &str) -> i64 {
+    let text = app.config.services.get(key).and_then(|s| s.min_age.as_ref()).unwrap_or(&app.config.min_age);
+    crate::config::duration(text).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// A non-empty dump for this service, younger than `backup_max_age`.
+pub(super) fn backup_fresh(app: &App, key: &str) -> bool {
+    let Some(prefix) = app.config.services.get(key).and_then(|s| s.backup.as_deref()) else { return false };
+    let Some(base) = &app.config.backup_dir else { return false };
+    let Ok(max_age) = crate::config::duration(&app.config.backup_max_age) else { return false };
+    newest_within(&base.join(prefix), max_age)
+}
+
+fn newest_within(prefix: &Path, max_age: Duration) -> bool {
+    let (Some(dir), Some(start)) = (prefix.parent(), prefix.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+        entry.file_name().to_str().is_some_and(|n| n.starts_with(start))
+            && entry.metadata().is_ok_and(|m| {
+                m.len() > 0 && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age <= max_age)
+            })
+    })
+}
+
+pub(super) fn candidate<'a>(app: &App, c: &Container, u: &'a Update) -> Candidate<'a> {
+    let key = c.key();
+    Candidate {
+        floor: lane(app, c),
+        from_version: u.from_version.as_deref(),
+        to_version: u.to_version.as_deref(),
+        risk: u.risk.as_deref(),
+        summary_failed: u.brain_error.is_some(),
+        stateful: stateful(app, &key),
+        backup_fresh: backup_fresh(app, &key),
+        mature: now() - u.detected_at >= min_age(app, &key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dump_counts_only_when_recent_and_not_empty() {
+        let dir = std::env::temp_dir().join(format!("dozy-backup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hour = Duration::from_secs(3600);
+        std::fs::write(dir.join("shop_2026.dump"), "").unwrap();
+        assert!(!newest_within(&dir.join("shop_"), hour));
+        std::fs::write(dir.join("shop_2027.dump"), "data").unwrap();
+        assert!(newest_within(&dir.join("shop_"), hour));
+        assert!(!newest_within(&dir.join("shop_"), Duration::ZERO));
+        assert!(!newest_within(&dir.join("other_"), hour));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

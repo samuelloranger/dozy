@@ -1,0 +1,174 @@
+//! The life of an update: recorded, waiting, applied, watched, decided.
+
+use super::Store;
+use super::model::{Known, UPDATE_COLUMNS, Update, update_row};
+use crate::docker::Container;
+use anyhow::Result;
+use rusqlite::{OptionalExtension, params};
+
+impl Store {
+    /// Records an image change. A watch still running on the same service is superseded.
+    pub fn add_update(&self, old: &Known, new: &Container, applied_at: i64, now: i64) -> Result<i64> {
+        let db = self.db();
+        db.execute(
+            "UPDATE updates SET status='superseded', decided_at=?2 WHERE key=?1 AND status IN ('watching','pending')",
+            params![new.key(), now],
+        )?;
+        db.execute(
+            "INSERT INTO updates (key, image_ref, from_image, to_image, from_version, to_version, from_revision,
+               to_revision, source, applied_at, detected_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![
+                new.key(), new.image_ref, old.image_id, new.image_id, old.version, new.version, old.revision,
+                new.revision, new.source, applied_at, now
+            ],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    /// A new image Dozy fetched but has not applied. It replaces an older one still waiting.
+    pub fn add_pending(&self, u: &Update, now: i64) -> Result<i64> {
+        let db = self.db();
+        db.execute("DELETE FROM updates WHERE key=?1 AND status='pending'", [&u.key])?;
+        db.execute(
+            "INSERT INTO updates (key, image_ref, from_image, to_image, from_version, to_version, from_revision,
+               to_revision, source, applied_at, detected_at, status, origin, target_digest)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,'pending','dozy',?11)",
+            params![
+                u.key, u.image_ref, u.from_image, u.to_image, u.from_version, u.to_version, u.from_revision,
+                u.to_revision, u.source, now, u.target_digest
+            ],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    /// Moves an update to a status outside the watch: held, applying, rolled back…
+    pub fn set_status(&self, id: i64, status: &str, reason: Option<&str>, now: i64) -> Result<()> {
+        self.db().execute(
+            "UPDATE updates SET status=?2, reason=?3, decided_at=?4 WHERE id=?1",
+            params![id, status, reason, now],
+        )?;
+        Ok(())
+    }
+
+    /// The watch starts when Dozy applies, not when the image was fetched.
+    pub fn start_watch(&self, id: i64, now: i64) -> Result<()> {
+        self.db().execute(
+            "UPDATE updates SET status='watching', reason=NULL, decided_at=NULL, applied_at=?2, detected_at=?2,
+               next_checkpoint=0, stop_requested=0, probe_failures=0, probe_successes=0 WHERE id=?1",
+            params![id, now],
+        )?;
+        Ok(())
+    }
+
+    /// The update of this service that waits for a decision, if any.
+    pub fn pending_for(&self, key: &str) -> Result<Option<Update>> {
+        Ok(self.query("WHERE key=?1 AND status='pending' ORDER BY id DESC LIMIT 1", [key])?.into_iter().next())
+    }
+
+    /// Where the project lives, kept so that an interrupted change can be finished or undone
+    /// even if the container is gone.
+    pub fn start_applying(&self, id: i64, project: &str, now: i64) -> Result<()> {
+        self.db().execute(
+            "UPDATE updates SET status='applying', reason=NULL, last_error=NULL, decided_at=?3, project=?2 WHERE id=?1",
+            params![id, project, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn project_of(&self, id: i64) -> Result<Option<String>> {
+        Ok(self.db().query_row("SELECT project FROM updates WHERE id=?1", [id], |r| r.get(0)).optional()?.flatten())
+    }
+
+    pub fn set_error(&self, id: i64, error: &str) -> Result<()> {
+        self.db().execute("UPDATE updates SET last_error=?2 WHERE id=?1", params![id, error])?;
+        Ok(())
+    }
+
+    /// Left behind by a process that died while applying.
+    pub fn applying(&self) -> Result<Vec<Update>> {
+        self.query("WHERE status='applying'", [])
+    }
+
+    pub fn waiting(&self) -> Result<Vec<Update>> {
+        self.query("WHERE status IN ('pending','held') ORDER BY id DESC", [])
+    }
+
+    /// Images that were refused or rolled back: never proposed again on their own.
+    pub fn is_refused(&self, key: &str, image_id: &str) -> Result<bool> {
+        let found: i64 = self.db().query_row(
+            "SELECT count(*) FROM updates WHERE key=?1 AND to_image=?2 AND status IN ('held','rolled_back')",
+            params![key, image_id],
+            |r| r.get(0),
+        )?;
+        Ok(found > 0)
+    }
+
+    fn query(&self, clause: &str, args: impl rusqlite::Params) -> Result<Vec<Update>> {
+        let db = self.db();
+        let mut statement = db.prepare(&format!("SELECT {UPDATE_COLUMNS} FROM updates {clause}"))?;
+        let rows = statement.query_map(args, update_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn watching(&self) -> Result<Vec<Update>> {
+        self.query("WHERE status='watching' ORDER BY applied_at", [])
+    }
+
+    pub fn since(&self, at: i64) -> Result<Vec<Update>> {
+        self.query("WHERE applied_at>=?1 OR status='watching' OR decided_at>=?1 ORDER BY applied_at DESC", [at])
+    }
+
+    pub fn update(&self, id: i64) -> Result<Option<Update>> {
+        Ok(self.query("WHERE id=?1", [id])?.into_iter().next())
+    }
+
+    pub fn to_enrich(&self, limit: i64) -> Result<Vec<Update>> {
+        // A pending row without a reason is being handled by the update run: leave it to it.
+        self.query(
+            "WHERE enriched=0 AND NOT (status='pending' AND reason IS NULL) ORDER BY applied_at DESC LIMIT ?1",
+            [limit],
+        )
+    }
+
+    pub fn save_watch(&self, u: &Update) -> Result<()> {
+        self.db().execute(
+            "UPDATE updates SET status=?2, reason=?3, stop_requested=?4, probe_failures=?5, probe_successes=?6,
+               next_checkpoint=?7, decided_at=?8, log_excerpt=?9 WHERE id=?1 AND status='watching'",
+            params![
+                u.id, u.status, u.reason, u.stop_requested, u.probe_failures, u.probe_successes, u.next_checkpoint,
+                u.decided_at, u.log_excerpt
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_enrichment(&self, u: &Update, done: bool) -> Result<()> {
+        let breaking = serde_json::to_string(&u.breaking)?;
+        self.db().execute(
+            "UPDATE updates SET notes_url=?2, notes_kind=?3, summary=?4, risk=?5, breaking=?6, brain_error=?7,
+               attempts=?8, enriched=?9 WHERE id=?1",
+            params![u.id, u.notes_url, u.notes_kind, u.summary, u.risk, breaking, u.brain_error, u.attempts, done],
+        )?;
+        Ok(())
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_update_being_applied_is_summarized_by_one_side_only() {
+        let path = std::env::temp_dir().join(format!("dozy-store-{}.db", std::process::id()));
+        let store = Store::open(&path).unwrap();
+        let id = store.add_pending(&Update { key: "p/s".into(), ..Default::default() }, 1).unwrap();
+        assert!(store.to_enrich(5).unwrap().is_empty());
+        store.set_status(id, "pending", Some("major version"), 2).unwrap();
+        assert_eq!(store.to_enrich(5).unwrap().len(), 1);
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+}

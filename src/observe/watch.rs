@@ -1,69 +1,42 @@
-//! One cycle: see what changed, watch what is under watch, decide. Docker is only read.
+//! The watch of one update: what is observed, its checkpoints and its verdict.
 
 use crate::docker::{self, Container, Event};
 use crate::policy::{self, Evidence, Observation, Verdict};
 use crate::store::{Checkpoint, Update};
-use crate::{App, notify, updater};
+use crate::{App, notify, update};
 use anyhow::Result;
-use std::collections::HashMap;
 use std::time::Duration;
-
-pub async fn tick(app: &App, now: i64) -> Result<()> {
-    let _lock = updater::lock(&app.config.data_dir).await?;
-    let interrupted = !app.store.applying()?.is_empty();
-    let mut containers = docker::containers(&app.config.stacks_dir).await?;
-    containers.retain(|c| !app.config.services.get(&c.key()).is_some_and(|s| s.ignore));
-    containers.sort_by(|a, b| a.name.cmp(&b.name));
-    // A scaled service has several containers; the first one stands for it.
-    let mut current: HashMap<String, Container> = HashMap::new();
-    for c in containers {
-        current.entry(c.key()).or_insert(c);
-    }
-
-    let since = app.store.meta("last_event_at")?.and_then(|v| v.parse().ok()).unwrap_or(now - 60);
-    let events = docker::events(since, now).await?;
-
-    // We hold the lock, so nothing is applying right now: these were interrupted. This comes
-    // before change detection so that a repaired service is not recorded as a new update.
-    for u in app.store.applying()? {
-        updater::recover(app, &u, current.get(&u.key)).await?;
-    }
-    if interrupted {
-        return Ok(()); // the next cycle starts from what runs now
-    }
-
-    let known: HashMap<String, _> = app.store.known()?.into_iter().map(|k| (k.key.clone(), k)).collect();
-    for (key, c) in &current {
-        if let Some(old) = known.get(key).filter(|old| old.image_id != c.image_id) {
-            let applied_at = if c.created_at > 0 && c.created_at <= now { c.created_at } else { now };
-            app.store.add_update(old, c, applied_at, now)?;
-            eprintln!("update seen: {key}");
-        }
-        app.store.save_service(c, now)?;
-    }
-
-    for update in app.store.watching()? {
-        let container = current.get(&update.key);
-        watch(app, update, container, &events, now).await?;
-    }
-
-    sample(app, &current, now).await?;
-    app.store.set_meta("last_event_at", &now.to_string())?;
-    Ok(())
-}
 
 fn stop_requested(previous: bool, events: &[Event], container_id: &str) -> bool {
     events.iter().filter(|e| e.container_id == container_id).fold(previous, |_, e| e.action != "start")
 }
 
-async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event], now: i64) -> Result<()> {
+pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event], now: i64) -> Result<()> {
     let checkpoints = app.config.checkpoint_seconds()?;
     let grace = crate::config::duration(&app.config.interval)?.as_secs() as i64 * 2 + 60;
 
     if let Some(c) = c {
         u.stop_requested = stop_requested(u.stop_requested, events, &c.id);
     }
+    probe(app, &mut u, c, checkpoints[0], now).await;
+    let observation = observation(&u, c, grace, now);
 
+    // A one-shot job (a migration) that ended well has nothing left to be watched.
+    if observation.one_shot && observation.state == "exited" && observation.exit_code == 0 && !u.stop_requested {
+        return finish_job(app, u, now).await;
+    }
+    if let Some(reason) = policy::failure(&observation) {
+        return fail(app, u, c, reason, &checkpoints, now).await;
+    }
+    pass_checkpoints(app, &mut u, &observation, c, &checkpoints, grace, now)?;
+    if u.next_checkpoint as usize == checkpoints.len() {
+        conclude(&mut u, &observation, checkpoints[0], now).await;
+    }
+    app.store.save_watch(&u)
+}
+
+/// Asks the service's HTTP probe, when it has one.
+async fn probe(app: &App, u: &mut Update, c: Option<&Container>, first_checkpoint: i64, now: i64) {
     if let (Some(c), Some(url)) = (c, app.config.services.get(&u.key).and_then(|s| s.probe.as_ref()))
         && c.state == "running"
     {
@@ -77,13 +50,16 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
         if answered {
             u.probe_successes += 1;
             u.probe_failures = 0;
-        } else if now - u.applied_at >= checkpoints[0] {
+        } else if now - u.applied_at >= first_checkpoint {
             // Failures before the first checkpoint are startup time.
             u.probe_failures += 1;
         }
     }
+}
 
-    let observation = match c {
+/// The facts the policy judges.
+fn observation(u: &Update, c: Option<&Container>, grace: i64, now: i64) -> Observation {
+    match c {
         Some(c) => Observation {
             state: c.state.clone(),
             exit_code: c.exit_code,
@@ -96,19 +72,20 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
             never_started: c.state == "created" && now - u.applied_at > grace.max(120),
         },
         None => Observation { stop_requested: u.stop_requested, ..Default::default() },
-    };
+    }
+}
 
-    // A one-shot job (a migration) that ended well has nothing left to be watched.
-    if observation.one_shot && observation.state == "exited" && observation.exit_code == 0 && !u.stop_requested {
+async fn finish_job(app: &App, mut u: Update, now: i64) -> Result<()> {
         u.status = "done".into();
         u.decided_at = Some(now);
         if u.origin == "dozy" {
-            updater::release_hold(&u.key).await;
+            update::release_hold(&u.key).await;
         }
-        return app.store.save_watch(&u);
-    }
+    app.store.save_watch(&u)
+}
 
-    if let Some(reason) = policy::failure(&observation) {
+/// Records the failure, undoes it when that is safe, and tells the owner.
+async fn fail(app: &App, mut u: Update, c: Option<&Container>, reason: &str, checkpoints: &[i64], now: i64) -> Result<()> {
         u.status = "failed".into();
         u.reason = Some(reason.into());
         u.decided_at = Some(now);
@@ -121,12 +98,12 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
         if u.origin == "dozy"
             && policy::may_roll_back(
                 app.config.auto_rollback,
-                updater::stateful(app, &u.key),
+                update::stateful(app, &u.key),
                 now - u.applied_at,
                 checkpoints[0],
             )
         {
-            match updater::rollback_locked(app, u.id, reason).await {
+            match update::rollback_locked(app, u.id, reason).await {
                 Ok(()) => u.status = "rolled_back".into(),
                 Err(e) => eprintln!("rollback of {}: {e:#}", u.key),
             }
@@ -134,9 +111,19 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
         if let Err(e) = notify::failure(app, &u).await {
             eprintln!("notification failed: {e:#}");
         }
-        return Ok(());
-    }
+    Ok(())
+}
 
+/// Writes every checkpoint whose time has come; returns the next one to wait for.
+fn pass_checkpoints(
+    app: &App,
+    u: &mut Update,
+    observation: &Observation,
+    c: Option<&Container>,
+    checkpoints: &[i64],
+    grace: i64,
+    now: i64,
+) -> Result<()> {
     while let Some(&offset) = checkpoints.get(u.next_checkpoint as usize) {
         let due = u.applied_at + offset;
         if now < due {
@@ -156,13 +143,16 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
         app.store.add_checkpoint(u.id, &checkpoint(u.next_checkpoint, due, result, measured))?;
         u.next_checkpoint += 1;
     }
+    Ok(())
+}
 
-    if u.next_checkpoint as usize == checkpoints.len() {
+/// The verdict at the end of the window.
+async fn conclude(u: &mut Update, observation: &Observation, first_checkpoint: i64, now: i64) {
         let evidence = Evidence {
-            watched_whole_window: u.detected_at - u.applied_at <= checkpoints[0],
+            watched_whole_window: u.detected_at - u.applied_at <= first_checkpoint,
             probe_successes: u.probe_successes,
         };
-        u.status = match policy::final_verdict(&observation, &evidence) {
+        u.status = match policy::final_verdict(observation, &evidence) {
             Verdict::Ok => "ok",
             Verdict::Untested => "untested",
             Verdict::Failed => "failed",
@@ -174,10 +164,8 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
         }
         u.decided_at = Some(now);
         if u.origin == "dozy" && u.status != "failed" {
-            updater::release_hold(&u.key).await;
+            update::release_hold(&u.key).await;
         }
-    }
-    app.store.save_watch(&u)
 }
 
 fn checkpoint(position: i64, at: i64, result: &str, c: Option<&Container>) -> Checkpoint {
@@ -188,27 +176,6 @@ fn checkpoint(position: i64, at: i64, result: &str, c: Option<&Container>) -> Ch
         restarts: c.map(|c| c.restarts),
         health: c.map(|c| c.health.clone()),
     }
-}
-
-async fn sample(app: &App, current: &HashMap<String, Container>, now: i64) -> Result<()> {
-    let last: i64 = app.store.meta("last_sample_at")?.and_then(|v| v.parse().ok()).unwrap_or(0);
-    if now - last < 300 {
-        return Ok(());
-    }
-    let by_name: HashMap<&str, &str> = current.iter().map(|(key, c)| (c.name.as_str(), key.as_str())).collect();
-    match docker::stats().await {
-        Ok(stats) => {
-            let samples: Vec<_> = stats
-                .into_iter()
-                .filter_map(|(name, memory, cpu)| Some((by_name.get(name.as_str())?.to_string(), memory, cpu)))
-                .collect();
-            app.store.add_samples(&samples, now)?;
-            app.store.set_meta("last_sample_at", &now.to_string())?;
-        }
-        // Samples only calibrate future thresholds: losing some never blocks a verdict.
-        Err(e) => eprintln!("stats: {e:#}"),
-    }
-    Ok(())
 }
 
 #[cfg(test)]
