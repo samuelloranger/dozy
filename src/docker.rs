@@ -24,6 +24,12 @@ pub struct Container {
     pub restarts: i64,
     pub oom: bool,
     pub one_shot: bool,
+    pub working_dir: String,
+    pub config_files: Vec<String>,
+    /// `container:<id>` when it shares another container's network.
+    pub network_mode: String,
+    /// The image asks not to be updated (Dozy's label, or Arcane's).
+    pub opted_out: bool,
 }
 
 impl Container {
@@ -49,7 +55,19 @@ async fn stdout(args: &[&str]) -> Result<String> {
 
 /// Every compose container whose project lives under `stacks_dir`.
 pub async fn containers(stacks_dir: &Path) -> Result<Vec<Container>> {
-    let ids = stdout(&["ps", "-aq", "--no-trunc"]).await?;
+    // A container can be removed between the listing and the inspection: list again.
+    let mut attempt = 0;
+    loop {
+        match list(stacks_dir).await {
+            Err(e) if attempt < 3 && e.to_string().contains("no such object") => attempt += 1,
+            result => return result,
+        }
+    }
+}
+
+async fn list(stacks_dir: &Path) -> Result<Vec<Container>> {
+    // One-off jobs without a compose label come and go all the time: do not even ask about them.
+    let ids = stdout(&["ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project"]).await?;
     let ids: Vec<&str> = ids.split_whitespace().collect();
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -68,6 +86,12 @@ fn parse(c: &Value, stacks_dir: &Path) -> Option<Container> {
         return None;
     }
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let config_files = label("com.docker.compose.project.config_files")
+        .map(|files| files.split(',').map(String::from).collect())
+        .unwrap_or_default();
+    let opted_out = ["dozy.update", "com.getarcaneapp.arcane.updater"]
+        .iter()
+        .any(|name| label(name).as_deref() == Some("false"));
     let state = &c["State"];
     let policy = c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or("no");
     Some(Container {
@@ -87,7 +111,113 @@ fn parse(c: &Value, stacks_dir: &Path) -> Option<Container> {
         restarts: c["RestartCount"].as_i64().unwrap_or(0),
         oom: state["OOMKilled"].as_bool().unwrap_or(false),
         one_shot: matches!(policy, "no" | "" | "on-failure"),
+        working_dir,
+        config_files,
+        network_mode: text(&c["HostConfig"]["NetworkMode"]),
+        opted_out,
     })
+}
+
+// ---- Changes. Everything above only reads. ----
+
+/// Where compose commands for one project run.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Project {
+    pub name: String,
+    pub working_dir: String,
+    pub config_files: Vec<String>,
+}
+
+impl From<&Container> for Project {
+    fn from(c: &Container) -> Self {
+        Project { name: c.project.clone(), working_dir: c.working_dir.clone(), config_files: c.config_files.clone() }
+    }
+}
+
+async fn change(args: &[String], seconds: u64) -> Result<String> {
+    // Its own process group: stopping Dozy (or Ctrl-C) must not cut a recreation in half.
+    let child = Command::new("docker").args(args).process_group(0).kill_on_drop(true).output();
+    let out = tokio::time::timeout(Duration::from_secs(seconds), child)
+        .await
+        .with_context(|| format!("docker {} timed out", args.join(" ")))??;
+    if !out.status.success() {
+        let error = String::from_utf8_lossy(&out.stderr);
+        let tail: Vec<&str> = error.trim().lines().rev().take(3).collect();
+        bail!("docker {}: {}", args[0], tail.into_iter().rev().collect::<Vec<_>>().join(" / "));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+impl Project {
+    pub async fn compose(&self, args: &[&str]) -> Result<String> {
+        let mut all = vec!["compose".to_string(), "-p".into(), self.name.clone()];
+        all.extend(["--project-directory".to_string(), self.working_dir.clone()]);
+        for file in &self.config_files {
+            all.extend(["-f".to_string(), file.clone()]);
+        }
+        all.extend(args.iter().map(|a| a.to_string()));
+        change(&all, 1800).await
+    }
+
+    /// The image each service pulls according to the compose files right now.
+    /// Services with a `build:` section are left out: their images are made on this machine.
+    pub async fn declared_images(&self) -> Result<std::collections::HashMap<String, String>> {
+        let config: Value = serde_json::from_str(&self.compose(&["config", "--format", "json"]).await?)?;
+        Ok(config["services"]
+            .as_object()
+            .map(|services| {
+                services
+                    .iter()
+                    .filter(|(_, v)| v["build"].is_null())
+                    .filter_map(|(k, v)| Some((k.clone(), v["image"].as_str()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Image {
+    pub id: String,
+    /// `repository@sha256:…`, empty for an image built on this machine.
+    pub digests: Vec<String>,
+    pub version: Option<String>,
+    pub revision: Option<String>,
+    pub source: Option<String>,
+}
+
+pub async fn image(reference: &str) -> Result<Image> {
+    let all: Value = serde_json::from_str(&stdout(&["image", "inspect", reference]).await?)?;
+    let i = &all[0];
+    let label = |name: &str| i["Config"]["Labels"][name].as_str().filter(|s| !s.is_empty()).map(String::from);
+    Ok(Image {
+        id: i["Id"].as_str().context("image without id")?.into(),
+        digests: i["RepoDigests"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(String::from)).collect(),
+        version: label("org.opencontainers.image.version"),
+        revision: label("org.opencontainers.image.revision"),
+        source: label("org.opencontainers.image.source"),
+    })
+}
+
+pub async fn pull(reference: &str) -> Result<()> {
+    change(&["pull".into(), "-q".into(), reference.into()], 1800).await.map(drop)
+}
+
+pub async fn tag(image_id: &str, reference: &str) -> Result<()> {
+    change(&["tag".into(), image_id.into(), reference.into()], 60).await.map(drop)
+}
+
+/// A stopped container keeps an image safe from `docker image prune -a`; a tag would not.
+pub async fn hold(name: &str, image_id: &str) -> Result<()> {
+    release(name).await;
+    change(&["create".into(), "--name".into(), name.into(), "--label".into(), "dozy.hold=1".into(), image_id.into()], 60)
+        .await
+        .map(drop)
+}
+
+/// Removes a hold, with the anonymous volumes its image declares. Nothing to remove is fine.
+pub async fn release(name: &str) {
+    let _ = change(&["rm".into(), "-f".into(), "-v".into(), name.into()], 60).await;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,6 +242,20 @@ pub async fn events(since: i64, until: i64) -> Result<Vec<Event>> {
             Some(Event { container_id: e["Actor"]["ID"].as_str()?.into(), action: e["Action"].as_str()?.into() })
         })
         .collect())
+}
+
+/// The end of a container's log, for the service page. Shown, never stored or sent.
+pub async fn logs(container_id: &str, lines: u32) -> Result<String> {
+    let lines = lines.to_string();
+    let out = run(&["logs", "--tail", &lines, "--timestamps", container_id]).await?;
+    let mut all: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .chain(String::from_utf8_lossy(&out.stderr).lines())
+        .map(|l| l.chars().take(500).collect())
+        .collect();
+    // Both streams start with a timestamp, so sorting puts them back in order.
+    all.sort();
+    Ok(all.join("\n"))
 }
 
 /// Last log lines, kept locally to show around a failure. Never sent anywhere.

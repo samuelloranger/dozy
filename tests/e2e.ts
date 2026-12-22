@@ -117,6 +117,9 @@ probe = "http://127.0.0.1:1/health"
     console.log("screenshots:", out);
   }
   if (failures) console.log(await Bun.file(join(root, "dozy.log")).text());
+} catch (error) {
+  failures++;
+  console.log("FAIL the test stopped:", String(error));
 } finally {
   server?.kill();
   ntfy.stop(true);

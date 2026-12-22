@@ -8,6 +8,8 @@ StartLimitIntervalSec=0
 ExecStart=%h/.local/bin/dozy serve
 Restart=always
 RestartSec=5
+KillMode=mixed
+TimeoutStopSec=1800
 
 [Install]
 WantedBy=default.target

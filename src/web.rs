@@ -2,14 +2,17 @@
 
 use crate::config::Backend;
 use crate::notify::{name, reason, version};
-use crate::store::{Known, Update};
-use crate::{App, notes, now};
+use crate::store::{Deploy, Known, Update};
+use crate::{App, manage, notes, now, updater};
 use anyhow::Result;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
-use axum::{Router, routing::get};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::{Form, Router, routing::{get, post}};
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::sync::OnceLock;
 use chrono::{Local, TimeZone};
 use maud::{DOCTYPE, Html as Markup, html};
 use std::collections::HashMap;
@@ -28,14 +31,25 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/", get(home))
         .route("/updates", get(history))
         .route("/update/{id}", get(detail))
+        .route("/update/{id}/{action}", post(act))
+        .route("/check", post(manage::check_all))
         .route("/services", get(services))
-        .route("/settings", get(settings))
+        .route("/service/{project}/{service}", get(manage::service))
+        .route("/service/{project}/{service}/check", post(manage::check_one))
+        .route("/service/{project}/{service}/restart", get(manage::confirm_restart).post(manage::restart))
+        .route("/service/{project}/{service}/settings", post(manage::save_service))
+        .route("/settings", get(manage::settings))
+        .route("/settings/updates", post(manage::save_updates))
+        .route("/settings/brain", post(manage::save_brain))
+        .route("/settings/test", post(manage::test_brain))
         .route("/assets/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], STYLE) }))
         .route("/assets/owl.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], OWL) }))
         .route("/assets/{font}", get(font))
         .layer(middleware::from_fn_with_state(app.clone(), require_login));
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
+        .route("/healthz", get(health))
+        // No login: the token is the credential, as it was for the tool Dozy replaces.
+        .route("/api/webhooks/trigger/{token}", post(webhook))
         .merge(pages)
         .layer(middleware::from_fn(security_headers))
         .with_state(app)
@@ -78,7 +92,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
             "default-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; \
-             base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+             base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
         ),
     );
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -93,7 +107,102 @@ async fn font(Path(file): Path<String>) -> Response {
     }
 }
 
-struct Failure(anyhow::Error);
+/// Random per process: a form from another site cannot know it.
+pub(crate) fn csrf() -> &'static str {
+    static TOKEN: OnceLock<String> = OnceLock::new();
+    TOKEN.get_or_init(|| {
+        let mut bytes = [0u8; 24];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut bytes))
+            .expect("reading /dev/urandom");
+        hex(&bytes)
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+async fn webhook(State(app): State<Arc<App>>, Path(token): Path<String>) -> Response {
+    let digest = hex(&Sha256::digest(token.as_bytes()));
+    let Some(hook) = app.config.webhooks.iter().find(|w| w.token_sha256.eq_ignore_ascii_case(&digest)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let name = hook.name.clone();
+    tokio::spawn(async move {
+        let outcome = updater::deploy(&app, &name).await;
+        eprintln!("deploy {name}: {outcome:?}");
+        if let Err(e) = crate::notify::deployed(&app, &name, &outcome).await {
+            eprintln!("notification failed: {e:#}");
+        }
+    });
+    (StatusCode::ACCEPTED, "accepted").into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct Action {
+    csrf: String,
+}
+
+async fn act(
+    State(app): State<Arc<App>>,
+    Path((id, action)): Path<(i64, String)>,
+    Form(form): Form<Action>,
+) -> Result<Response, Failure> {
+    if form.csrf != csrf() {
+        return Ok((StatusCode::FORBIDDEN, "Recharge la page puis recommence.").into_response());
+    }
+    match action.as_str() {
+        "hold" => updater::set_held(&app, id, true)?,
+        "release" => updater::set_held(&app, id, false)?,
+        // Slow: the page shows the progress instead of waiting. What can be refused is checked first.
+        "apply" | "rollback" => {
+            if action == "apply"
+                && let Err(e) = updater::preflight(&app, id).await
+            {
+                app.store.set_error(id, &format!("{e:#}"))?;
+                return Ok(Redirect::to(&format!("/update/{id}")).into_response());
+            }
+            tokio::spawn(async move {
+                let result = if action == "apply" {
+                    updater::apply(&app, id).await
+                } else {
+                    updater::rollback(&app, id, "asked by the owner").await
+                };
+                if let Err(e) = result {
+                    eprintln!("{action} {id}: {e:#}");
+                }
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        }
+        _ => return Ok(StatusCode::NOT_FOUND.into_response()),
+    }
+    Ok(Redirect::to(&format!("/update/{id}")).into_response())
+}
+
+fn button(id: i64, action: &str, label: &str, primary: bool) -> Markup {
+    html! {
+        form method="post" action=(format!("/update/{id}/{action}")) {
+            input type="hidden" name="csrf" value=(csrf());
+            button class=(if primary { "btn primary" } else { "btn" }) type="submit" { (label) }
+        }
+    }
+}
+
+/// Not healthy when the observer has stopped looking: what an outside monitor should ask.
+async fn health(State(app): State<Arc<App>>) -> Response {
+    let interval = crate::config::duration(&app.config.interval).map_or(30, |d| d.as_secs() as i64);
+    // A long recreation holds the observer back: leave room for it.
+    let limit = (interval * 10).max(900);
+    match app.store.meta("last_event_at").ok().flatten().and_then(|v| v.parse::<i64>().ok()) {
+        Some(at) if now() - at > limit => {
+            (StatusCode::SERVICE_UNAVAILABLE, format!("no cycle for {} s", now() - at)).into_response()
+        }
+        _ => "ok".into_response(),
+    }
+}
+
+pub(crate) struct Failure(anyhow::Error);
 impl<E: Into<anyhow::Error>> From<E> for Failure {
     fn from(e: E) -> Self {
         Failure(e.into())
@@ -105,13 +214,25 @@ impl IntoResponse for Failure {
         (StatusCode::INTERNAL_SERVER_ERROR, "Page indisponible. Voir le journal de Dozy.").into_response()
     }
 }
-type Page = Result<Markup, Failure>;
+pub(crate) type Page = Result<Markup, Failure>;
+
+/// The count shown next to the home link.
+pub(crate) fn needs(app: &App) -> anyhow::Result<usize> {
+    let at = now();
+    let mut updates = app.store.since(at - 3 * 86400)?;
+    for old in app.store.waiting()? {
+        if !updates.iter().any(|u| u.id == old.id) {
+            updates.push(old);
+        }
+    }
+    Ok(needs_attention(&updates, at).len())
+}
 
 fn clock(at: i64) -> String {
     Local.timestamp_opt(at, 0).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
 }
 
-fn when(at: i64) -> String {
+pub(crate) fn when(at: i64) -> String {
     let Some(time) = Local.timestamp_opt(at, 0).single() else { return String::new() };
     match (time.date_naive() - Local::now().date_naive()).num_days() {
         0 => time.format("%H:%M").to_string(),
@@ -121,7 +242,7 @@ fn when(at: i64) -> String {
     }
 }
 
-fn pill(status: &str) -> Markup {
+pub(crate) fn pill(status: &str) -> Markup {
     let (class, label) = match status {
         "ok" => ("pill pos", "Saine"),
         "untested" => ("pill", "Stable, non testée"),
@@ -129,6 +250,12 @@ fn pill(status: &str) -> Markup {
         "failed" => ("pill neg", "Échec"),
         "stopped" => ("pill", "Arrêtée à la main"),
         "superseded" => ("pill", "Remplacée"),
+        "pending" => ("pill warn", "Attend ton OK"),
+        "held" => ("pill", "Gardée en attente"),
+        "applying" => ("pill", "En cours"),
+        "rolled_back" => ("pill neg", "Revenue en arrière"),
+        "done" => ("pill", "Tâche terminée"),
+        "scheduled" => ("pill", "Prévue"),
         other => ("pill", other),
     };
     html! { span class=(class) { (label) } }
@@ -141,7 +268,7 @@ const NAV: [(&str, &str, &str, &str); 4] = [
     ("/settings", "Réglages", "Réglages", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4"),
 ];
 
-fn layout(app: &App, active: &str, title: &str, needs: usize, content: Markup) -> Markup {
+pub(crate) fn layout(app: &App, active: &str, title: &str, needs: usize, content: Markup) -> Markup {
     let icon = |path: &str| html! { svg class="i" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } };
     let checked = app.store.meta("last_event_at").ok().flatten().and_then(|v| v.parse::<i64>().ok());
     html! {
@@ -161,7 +288,10 @@ fn layout(app: &App, active: &str, title: &str, needs: usize, content: Markup) -
                         span class="stamp" {
                             @if let Some(at) = checked { "Dernier passage à " (when(at)) } @else { "Aucun passage encore" }
                         }
-                        span class="stamp" { "Observateur : Dozy ne modifie rien" }
+                        span class="stamp" {
+                            @if let Some(at) = &app.config.update_at { "Mises à jour chaque jour à " (at) }
+                            @else { "Observateur : Dozy ne modifie rien" }
+                        }
                     }
                     nav class="side" aria-label="Principal" {
                         @for (href, label, _, path) in NAV {
@@ -194,7 +324,11 @@ fn needs_attention(updates: &[Update], at: i64) -> Vec<&Update> {
     }
     let mut failed: Vec<&Update> = latest
         .into_values()
-        .filter(|u| u.status == "failed" && at - u.decided_at.unwrap_or(u.applied_at) < 3 * 86400)
+        .filter(|u| {
+            (u.status == "pending" && !u.scheduled())
+                || (matches!(u.status.as_str(), "failed" | "rolled_back")
+                    && at - u.decided_at.unwrap_or(u.applied_at) < 3 * 86400)
+        })
         .collect();
     failed.sort_by_key(|u| -u.id);
     failed
@@ -206,7 +340,7 @@ fn night(updates: &[Update], checkpoints: &[i64], at: i64) -> Markup {
     let x = |t: i64| (t.clamp(low, high) - low) as f64 / (high - low) as f64 * 100.0;
     let span = |a: i64, b: i64| format!("left:{:.2}%;width:{:.2}%", x(a), (x(b) - x(a)).max(0.6));
     let window = *checkpoints.last().unwrap_or(&86400);
-    let mut rows: Vec<&Update> = updates.iter().filter(|u| u.applied_at + window > low).collect();
+    let mut rows: Vec<&Update> = updates.iter().filter(|u| u.happened() && u.applied_at + window > low).collect();
     rows.sort_by_key(|u| u.applied_at);
     let skip = rows.len().saturating_sub(12);
     html! {
@@ -258,7 +392,7 @@ fn night(updates: &[Update], checkpoints: &[i64], at: i64) -> Markup {
     }
 }
 
-fn source_of(app: &App, service: &Known) -> Option<String> {
+pub(crate) fn source_of(app: &App, service: &Known) -> Option<String> {
     let configured = app.config.services.get(&service.key).and_then(|s| s.notes.clone());
     configured.or_else(|| service.source.clone()).and_then(|s| notes::repo_slug(&s))
 }
@@ -269,9 +403,14 @@ fn has_proof(app: &App, service: &Known) -> bool {
 
 async fn home(State(app): State<Arc<App>>) -> Page {
     let at = now();
-    let updates = app.store.since(at - 3 * 86400)?;
+    let mut updates = app.store.since(at - 3 * 86400)?;
+    for old in app.store.waiting()? {
+        if !updates.iter().any(|u| u.id == old.id) {
+            updates.push(old);
+        }
+    }
     let recent: Vec<Update> =
-        updates.iter().filter(|u| u.applied_at >= at - 86400 || u.status == "watching").cloned().collect();
+        updates.iter().filter(|u| u.happened() && (u.applied_at >= at - 86400 || u.status == "watching")).cloned().collect();
     let attention = needs_attention(&updates, at);
     let count = |status: &str| recent.iter().filter(|u| u.status == status).count();
     let verdicts: Vec<&Update> = updates
@@ -280,11 +419,25 @@ async fn home(State(app): State<Arc<App>>) -> Page {
         .collect();
     let known = app.store.known()?;
     let blind: Vec<&Known> = known.iter().filter(|s| !has_proof(&app, s) || source_of(&app, s).is_none()).collect();
+    let deploys = app.store.deploys(at - 3 * 86400)?;
+    let failed_deploys = deploys.iter().filter(|d| d.outcome.as_deref() == Some("failed")).count();
+    let checking = app.running.try_lock().is_err();
+    let checked_at = app.store.meta("checked_at")?.and_then(|v| v.parse::<i64>().ok());
+    let check_report = app.store.meta("check_report")?;
     let content = html! {
+        @if checking { meta http-equiv="refresh" content="6"; }
         div class="title" {
             h1 { "La relève de ce matin" }
-            @if attention.is_empty() { span class="pill pos" { "Rien à régler" } }
-            @else { span class="pill warn" { (attention.len()) " à regarder" } }
+            @if attention.is_empty() && failed_deploys == 0 { span class="pill pos" { "Rien à régler" } }
+            @else { span class="pill warn" { (attention.len() + failed_deploys) " à regarder" } }
+            span class="grow" {}
+            form method="post" action="/check" {
+                input type="hidden" name="csrf" value=(csrf());
+                button class="btn" type="submit" disabled[checking] { @if checking { "Vérification en cours…" } @else { "Vérifier maintenant" } }
+            }
+        }
+        @if let (Some(when_checked), Some(report)) = (checked_at.filter(|t| at - t < 3600), &check_report) {
+            p class="note" { "Vérifié à " (when(when_checked)) " : " (report) }
         }
         p class="lede" {
             @if recent.is_empty() { "Aucune mise à jour vue depuis 24 h." }
@@ -301,17 +454,30 @@ async fn home(State(app): State<Arc<App>>) -> Page {
                                 h3 { (name(&u.key)) " " (version(u)) }
                                 p { (reason(u.reason.as_deref().unwrap_or(""))) }
                             }
-                            div class="btns" { a class="btn" href=(format!("/update/{}", u.id)) { "Voir la preuve" } }
+                            div class="btns" { a class="btn" href=(format!("/update/{}", u.id)) { @if u.status == "pending" { "Voir et décider" } @else { "Voir la preuve" } } }
                         }
                     }
+                }
+            }
+            @if !deploys.is_empty() {
+                section class="card" {
+                    header { h2 { "Déploiements" } span { "3 derniers jours" } }
+                    (deploy_table(&deploys))
+                }
+            }
+            @if updates.iter().any(|u| u.scheduled()) {
+                section class="card" {
+                    header { h2 { "Prévues à la prochaine passe" } span { "Elles s’appliqueront toutes seules" } }
+                    (update_table(&updates.iter().filter(|u| u.scheduled()).collect::<Vec<_>>()))
                 }
             }
             dl class="kpis" {
                 div { dt { "Vues" } dd { (recent.len()) } small { "depuis 24 h" } }
                 div { dt { "Saines" } dd { (count("ok")) } small { "et " (count("untested")) " non testée(s)" } }
                 div { dt { "En surveillance" } dd { (count("watching")) } small { "verdict à venir" } }
-                div class=[(count("failed") > 0).then_some("bad")] {
-                    dt { "Échecs" } dd { (count("failed")) } small { "rien n’est annulé" }
+                div class=[(count("failed") + count("rolled_back") > 0).then_some("bad")] {
+                    dt { "Échecs" } dd { (count("failed") + count("rolled_back")) }
+                    small { (count("rolled_back")) " revenu(s) en arrière" }
                 }
             }
             div class="cols" {
@@ -353,17 +519,52 @@ async fn home(State(app): State<Arc<App>>) -> Page {
     Ok(layout(&app, "/", "La relève", attention.len(), content))
 }
 
+fn deploy_table(deploys: &[Deploy]) -> Markup {
+    html! {
+        table {
+            thead { tr { th { "Application" } th { "Résultat" } th { "Quand" } th { "Détail" } } }
+            tbody {
+                @for d in deploys {
+                    tr {
+                        td { b { (&d.name) } }
+                        td {
+                            @match d.outcome.as_deref() {
+                                Some("ok") => span class="pill pos" { "Déployé" },
+                                Some("unchanged") => span class="pill warn" { "Rien n’a changé" },
+                                Some("failed") => span class="pill neg" { "Échec" },
+                                _ => span class="pill" { "En cours" },
+                            }
+                        }
+                        td data-l="Quand" { (when(d.at)) }
+                        td data-l="Détail" { (d.detail.as_deref().unwrap_or("")) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn search(action: &str, tab: &str, q: &str) -> Markup {
+    html! {
+        form method="get" action=(action) class="find" {
+            input type="hidden" name="tab" value=(tab);
+            input type="search" name="q" value=(q) placeholder="Chercher un service…" aria-label="Chercher un service";
+            button class="btn" type="submit" { "Chercher" }
+        }
+    }
+}
+
 fn update_table(updates: &[&Update]) -> Markup {
     html! {
         table {
-            thead { tr { th { "Service" } th { "État" } th { "Version" } th { "Appliquée" } } }
+            thead { tr { th { "Service" } th { "État" } th { "Version" } th { "Quand" } } }
             tbody {
                 @for u in updates {
                     tr {
                         td { b { a href=(format!("/update/{}", u.id)) { (name(&u.key)) } } }
-                        td { (pill(&u.status)) }
+                        td { (pill(if u.scheduled() { "scheduled" } else { &u.status })) }
                         td data-l="Version" class="mono" { (version(u)) }
-                        td data-l="Appliquée" { (when(u.applied_at)) }
+                        td data-l="Quand" { (when(u.applied_at)) }
                     }
                 }
             }
@@ -385,12 +586,19 @@ async fn history(State(app): State<Arc<App>>, Query(query): Query<HashMap<String
     let at = now();
     let tab = query.get("tab").map(String::as_str).unwrap_or("all");
     let updates = app.store.since(at - 7 * 86400)?;
-    let shown: Vec<&Update> = updates.iter().filter(|u| tab == "all" || u.status == tab).collect();
+    let q = query.get("q").map_or("", |q| q.trim()).to_lowercase();
+    let shown: Vec<&Update> =
+        updates.iter().filter(|u| (tab == "all" || u.status == tab) && u.key.to_lowercase().contains(&q)).collect();
+    let deploys = app.store.deploys(at - 7 * 86400)?;
     let content = html! {
         h1 { "Mises à jour" }
         p class="lede" { (shown.len()) " résultat(s) sur les 7 derniers jours." }
-        (tabs("/updates", tab, &[("all", "Tout"), ("failed", "Échecs"), ("watching", "En surveillance"), ("ok", "Saines")]))
-        @if shown.is_empty() {
+        (search("/updates", tab, &q))
+        (tabs("/updates", tab, &[("all", "Tout"), ("pending", "En attente"), ("failed", "Échecs"), ("watching", "En surveillance"), ("ok", "Saines"), ("deploys", "Déploiements")]))
+        @if tab == "deploys" {
+            @if deploys.is_empty() { div class="empty" { b { "Aucun déploiement" } "Ils arrivent par webhook." } }
+            @else { (deploy_table(&deploys)) }
+        } @else if shown.is_empty() {
             div class="empty" { b { "Aucune mise à jour ici" } "Elles apparaissent dès qu’une image change." }
         } @else {
             (update_table(&shown))
@@ -409,14 +617,30 @@ async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Result<Resp
     let short = |image: &str| image.trim_start_matches("sha256:").chars().take(12).collect::<String>();
     let content = html! {
         p class="crumb" { a href="/" { "La relève" } " / " (name(&u.key)) }
-        div class="title" { h1 { (name(&u.key)) " " (version(&u)) } (pill(&u.status)) }
+        div class="title" { h1 { (name(&u.key)) " " (version(&u)) } (pill(if u.scheduled() { "scheduled" } else { &u.status })) }
+        @if u.status == "pending" {
+            div class="btns actions" {
+                (button(u.id, "apply", "Appliquer cette version", true))
+                (button(u.id, "hold", "Garder en attente", false))
+            }
+        }
+        @if u.status == "held" {
+            div class="btns actions" { (button(u.id, "release", "Reproposer", false)) }
+        }
+        @if u.origin == "dozy" && matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested") {
+            div class="btns actions" { (button(u.id, "rollback", "Revenir à la version précédente", false)) }
+        }
         @if let Some(code) = &u.reason { p class="lede" { (reason(code)) } }
+        @if let Some(error) = &u.last_error {
+            p class="alert" role="alert" { "La dernière tentative n’a pas abouti : " (reason(error)) "." }
+        }
         div class="stack" {
             div class="cols" {
                 div class="column" {
                     section class="card" {
                         header {
                             h2 { "Ce qui change" }
+                            @if u.notes_kind.as_deref() == Some("releases") { span { "Toutes les versions traversées" } }
                             span { @if u.summary.is_some() { "Résumé écrit par l’IA" } }
                         }
                         @if let Some(summary) = &u.summary {
@@ -457,7 +681,7 @@ async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Result<Resp
                     }
                 }
             }
-            section class="card" {
+            @if u.status != "done" { section class="card" {
                 header { h2 { "Points de contrôle" } }
                 table {
                     thead { tr { th { "Moment" } th { "Résultat" } th { "Redémarrages" } th { "Santé" } } }
@@ -485,6 +709,7 @@ async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Result<Resp
                     }
                 }
             }
+            }
             @if let Some(log) = u.log_excerpt.as_deref().filter(|l| !l.is_empty()) {
                 section class="card" {
                     header { h2 { "La preuve" } span { "Dernières lignes du journal, gardées sur cette machine" } }
@@ -503,16 +728,23 @@ async fn services(State(app): State<Arc<App>>, Query(query): Query<HashMap<Strin
     let known = app.store.known()?;
     let blind = |s: &&Known| !has_proof(&app, s) || source_of(&app, s).is_none();
     let total_blind = known.iter().filter(blind).count();
+    let q = query.get("q").map_or("", |q| q.trim()).to_lowercase();
+    let newer = app.store.new_tags(false)?;
     let content = html! {
         h1 { "Services" }
         p class="lede" { "Ce que Dozy voit, et ce qui lui manque pour juger." }
-        (tabs("/services", tab, &[("all", &format!("Tous ({})", known.len())), ("blind", &format!("Angles morts ({total_blind})"))]))
+        (search("/services", tab, &q))
+        (tabs("/services", tab, &[("all", &format!("Tous ({})", known.len())), ("blind", &format!("Angles morts ({total_blind})")), ("newer", &format!("Nouvelles versions ({})", newer.len()))]))
         table {
             thead { tr { th { "Service" } th { "État" } th { "Preuve de santé" } th { "Source des notes" } } }
             tbody {
-                @for s in known.iter().filter(|s| tab != "blind" || blind(s)) {
+                @for s in known.iter().filter(|s| (tab != "blind" || blind(s)) && (tab != "newer" || newer.iter().any(|t| t.key == s.key)) && s.key.to_lowercase().contains(&q)) {
                     tr {
-                        td { b { (name(&s.key)) } span class="sub mono" { (&s.image_ref) } }
+                        td {
+                            b { a href=(format!("/service/{}", s.key)) { (name(&s.key)) } }
+                            span class="sub mono" { (&s.image_ref) }
+                            @if let Some(t) = newer.iter().find(|t| t.key == s.key) { span class="pill warn" { (t.latest) " disponible" } }
+                        }
                         td { span class="pill" { (&s.state) } }
                         td data-l="Preuve" {
                             @if app.config.services.get(&s.key).is_some_and(|c| c.probe.is_some()) { "Sonde HTTP" }
@@ -526,44 +758,9 @@ async fn services(State(app): State<Arc<App>>, Query(query): Query<HashMap<Strin
                 }
             }
         }
-        p class="note more" { "Sondes et sources se déclarent dans dozy.toml." }
+        p class="note more" { "Ouvre un service pour voir son journal et changer ses réglages." }
     };
     let needs = needs_attention(&app.store.since(at - 3 * 86400)?, at).len();
     Ok(layout(&app, "/services", "Services", needs, content))
 }
 
-async fn settings(State(app): State<Arc<App>>) -> Page {
-    let at = now();
-    let brain = &app.brain;
-    let backend = match brain.backend {
-        Backend::None => "Aucun",
-        Backend::Openai => "API compatible OpenAI",
-        Backend::Opencode => "opencode, sans outils",
-    };
-    let content = html! {
-        h1 { "Réglages" }
-        p class="lede" { "En lecture seule pendant la phase d’observation. Ils se changent dans les fichiers, puis on redémarre Dozy." }
-        div class="stack" {
-            section class="card" {
-                header { h2 { "Résumeur" } span { "brain.toml" } }
-                dl class="kv" {
-                    div { dt { "Fournisseur" } dd { (backend) } }
-                    @if brain.backend != Backend::None { div { dt { "Modèle" } dd class="mono" { (&brain.model) } } }
-                    @if let Some(url) = &brain.base_url { div { dt { "Adresse" } dd class="mono" { (url) } } }
-                    div { dt { "Langue des résumés" } dd { (&app.config.language) } }
-                }
-            }
-            section class="card" {
-                header { h2 { "Surveillance et messages" } span { "dozy.toml" } }
-                dl class="kv" {
-                    div { dt { "Points de contrôle" } dd { (app.config.checkpoints.join(", ")) } }
-                    div { dt { "Message du matin" } dd { (&app.config.digest_at) } }
-                    div { dt { "Sujet ntfy" } dd { (app.config.ntfy.as_ref().map_or("aucun", |n| n.topic.as_str())) } }
-                    div { dt { "Surveillant externe" } dd { @if app.config.heartbeat_url.is_some() { "configuré" } @else { span class="pill warn" { "aucun" } } } }
-                }
-            }
-        }
-    };
-    let needs = needs_attention(&app.store.since(at - 3 * 86400)?, at).len();
-    Ok(layout(&app, "/settings", "Réglages", needs, content))
-}

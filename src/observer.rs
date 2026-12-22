@@ -3,12 +3,14 @@
 use crate::docker::{self, Container, Event};
 use crate::policy::{self, Evidence, Observation, Verdict};
 use crate::store::{Checkpoint, Update};
-use crate::{App, notify};
+use crate::{App, notify, updater};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::time::Duration;
 
 pub async fn tick(app: &App, now: i64) -> Result<()> {
+    let _lock = updater::lock(&app.config.data_dir).await?;
+    let interrupted = !app.store.applying()?.is_empty();
     let mut containers = docker::containers(&app.config.stacks_dir).await?;
     containers.retain(|c| !app.config.services.get(&c.key()).is_some_and(|s| s.ignore));
     containers.sort_by(|a, b| a.name.cmp(&b.name));
@@ -20,6 +22,15 @@ pub async fn tick(app: &App, now: i64) -> Result<()> {
 
     let since = app.store.meta("last_event_at")?.and_then(|v| v.parse().ok()).unwrap_or(now - 60);
     let events = docker::events(since, now).await?;
+
+    // We hold the lock, so nothing is applying right now: these were interrupted. This comes
+    // before change detection so that a repaired service is not recorded as a new update.
+    for u in app.store.applying()? {
+        updater::recover(app, &u, current.get(&u.key)).await?;
+    }
+    if interrupted {
+        return Ok(()); // the next cycle starts from what runs now
+    }
 
     let known: HashMap<String, _> = app.store.known()?.into_iter().map(|k| (k.key.clone(), k)).collect();
     for (key, c) in &current {
@@ -82,9 +93,20 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
             stop_requested: u.stop_requested,
             one_shot: c.one_shot,
             probe_failures_in_a_row: u.probe_failures,
+            never_started: c.state == "created" && now - u.applied_at > grace.max(120),
         },
         None => Observation { stop_requested: u.stop_requested, ..Default::default() },
     };
+
+    // A one-shot job (a migration) that ended well has nothing left to be watched.
+    if observation.one_shot && observation.state == "exited" && observation.exit_code == 0 && !u.stop_requested {
+        u.status = "done".into();
+        u.decided_at = Some(now);
+        if u.origin == "dozy" {
+            updater::release_hold(&u.key).await;
+        }
+        return app.store.save_watch(&u);
+    }
 
     if let Some(reason) = policy::failure(&observation) {
         u.status = "failed".into();
@@ -95,6 +117,20 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
         }
         app.store.add_checkpoint(u.id, &checkpoint(u.next_checkpoint, now, "failed", c))?;
         app.store.save_watch(&u)?;
+        // Only what Dozy applied itself can be undone, and only when no data is at stake.
+        if u.origin == "dozy"
+            && policy::may_roll_back(
+                app.config.auto_rollback,
+                updater::stateful(app, &u.key),
+                now - u.applied_at,
+                checkpoints[0],
+            )
+        {
+            match updater::rollback_locked(app, u.id, reason).await {
+                Ok(()) => u.status = "rolled_back".into(),
+                Err(e) => eprintln!("rollback of {}: {e:#}", u.key),
+            }
+        }
         if let Err(e) = notify::failure(app, &u).await {
             eprintln!("notification failed: {e:#}");
         }
@@ -137,6 +173,9 @@ async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event]
             u.reason = Some("seen late".into());
         }
         u.decided_at = Some(now);
+        if u.origin == "dozy" && u.status != "failed" {
+            updater::release_hold(&u.key).await;
+        }
     }
     app.store.save_watch(&u)
 }

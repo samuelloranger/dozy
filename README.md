@@ -3,7 +3,21 @@
 Dozes, with one eye open: it watches your Docker Compose services, notices when an image changes,
 summarizes what is new and gives a verdict after watching for 24 hours.
 
-**Phase 1: observer only.** Dozy reads Docker and never changes anything.
+## Updates
+
+Without `update_at`, Dozy only observes. With it, once a day Dozy pulls the images of running services,
+summarizes what is new **before** applying, keeps the previous image in a stopped `dozy-hold-*` container
+and recreates the service. It waits for you on a major version, a breaking change, or missing backup.
+A stateless service that fails right away is rolled back. Compose files are never edited.
+
+```sh
+dozy update --dry-run    # what the next run would do
+dozy apply 12            # an update that waits (also a button on the page)
+dozy rollback 12
+```
+
+`[[webhooks]]` entries deploy a project on `POST /api/webhooks/trigger/<token>` (only the token's SHA-256
+is configured).
 
 ## Install
 
@@ -17,6 +31,16 @@ dozy check && dozy status
 Run `dozy serve` as a systemd user service (see `examples/dozy.service`). The page has no login of
 its own: keep it on a private address, or put it behind a reverse proxy that authenticates and set
 `auth_header`.
+
+## In the page
+
+Check now (all or one service), apply or hold an update, roll back, read a service's journal, restart it,
+and change its lane, probe, notes source and ripening delay. Global settings and the summarizer are editable
+too; they are written to `overrides.toml` and `brain.toml`, and Dozy restarts to apply them.
+
+`min_age = "3d"` makes an image wait before Dozy applies it by itself. A version written in the compose
+file is never changed; a newer one is reported. Stopping Dozy waits for a recreation in progress, and an
+interrupted one is finished or undone at the next start. `/healthz` answers 503 once observation stops.
 
 ## Summarizer (`brain.toml`)
 
@@ -41,7 +65,8 @@ its own: keep it on a private address, or put it behind a reverse proxy that aut
 
 ```sh
 cargo test
-cargo build && bun tests/e2e.ts   # throwaway compose project with injected failures
+cargo build && bun tests/e2e.ts      # injected failures: every one must be caught
+bun tests/update.ts                  # apply, wait, roll back, webhooks, on a throwaway registry
 ```
 
 The end-to-end test starts containers that crash on purpose; other monitoring tools on the same

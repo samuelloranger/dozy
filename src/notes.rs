@@ -1,6 +1,9 @@
-//! Release notes from GitHub: the release of the new version, else the commits in between.
+//! Release notes from GitHub: every release between the two versions, else the commits.
+//! When the image labels say nothing, the project is looked up from the image name, and only
+//! accepted if it really has a release for that version.
 
 use crate::store::Update;
+use crate::version::Version;
 use anyhow::{Result, bail};
 use serde_json::Value;
 
@@ -21,6 +24,33 @@ pub fn repo_slug(source: &str) -> Option<String> {
     let repo = parts.next()?.trim_end_matches(".git");
     let safe = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     (safe(owner) && safe(repo) && owner != ".." && repo != "..").then(|| format!("{owner}/{repo}"))
+}
+
+/// Projects that could be behind an image, best guess first. A packaging repository
+/// (`docker-something`) goes last: its notes are about the wrapper.
+pub fn candidates(image_ref: &str, source_label: Option<&str>) -> Vec<String> {
+    let mut found = Vec::new();
+    let label = source_label.and_then(repo_slug);
+    let packaging = label.as_deref().is_some_and(|l| l.split('/').nth(1).is_some_and(|r| r.starts_with("docker-")));
+    if !packaging {
+        found.extend(label.clone());
+    }
+    if let Some(reference) = crate::registry::parse(image_ref)
+        && !reference.host.starts_with("localhost")
+        && let Some((owner, name)) = reference.repository.split_once('/')
+        && !name.contains('/')
+    {
+        let slug = match owner {
+            "library" | "linuxserver" => format!("{name}/{name}"),
+            _ => format!("{owner}/{name}"),
+        };
+        found.extend(repo_slug(&format!("github:{slug}")));
+    }
+    if packaging {
+        found.extend(label);
+    }
+    found.dedup();
+    found
 }
 
 /// Release tags worth asking for. `latest` or `main` are not versions.
@@ -51,6 +81,59 @@ fn tags_of(version: &str) -> Vec<String> {
     tags
 }
 
+/// Lines a reader must not miss, kept first when a release is too long.
+fn alarming(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    ["break", "migrat", "remov", "deprecat", "renam", "no longer", "requires", "⚠"].iter().any(|w| line.contains(w))
+}
+
+fn shorten(body: &str, budget: usize) -> String {
+    if body.chars().count() <= budget {
+        return body.to_string();
+    }
+    let important: Vec<&str> = body.lines().filter(|l| alarming(l)).collect();
+    let rest = body.lines().filter(|l| !alarming(l));
+    let ordered = important.into_iter().chain(rest).collect::<Vec<_>>().join("\n");
+    format!("{}\n[…]", ordered.chars().take(budget).collect::<String>())
+}
+
+/// The releases after `from` up to `to`, newest first. Empty when the versions are not numbers
+/// or nothing matches; the second value says whether the list reaches back to `from`.
+pub fn between(releases: &[Value], from: &str, to: &str) -> (Vec<(String, String)>, bool) {
+    let (Some(from), Some(to)) = (Version::parse(from), Version::parse(to)) else { return (Vec::new(), false) };
+    let mut reaches_back = false;
+    let mut picked: Vec<(Vec<u64>, String, String)> = releases
+        .iter()
+        .filter(|r| r["prerelease"] != true && r["draft"] != true)
+        .filter_map(|r| {
+            let tag = r["tag_name"].as_str()?;
+            let version = Version::parse(tag)?;
+            if version.numbers <= from.numbers {
+                reaches_back = true;
+                return None;
+            }
+            (version.numbers <= to.numbers)
+                .then(|| (version.numbers, tag.to_string(), r["body"].as_str().unwrap_or_default().trim().to_string()))
+        })
+        .collect();
+    picked.sort_by(|a, b| b.0.cmp(&a.0));
+    (picked.into_iter().map(|(_, tag, body)| (tag, body)).collect(), reaches_back)
+}
+
+fn join(releases: &[(String, String)], reaches_back: bool) -> String {
+    // shortcut: 40 000 characters shared between releases; the summarizer cuts again if its own limit is lower.
+    let budget = 40_000 / releases.len().max(1);
+    let mut text = releases
+        .iter()
+        .map(|(tag, body)| format!("## Release {tag}\n{}", shorten(body, budget.max(400))))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if !reaches_back {
+        text.push_str("\n\n[Older releases in this range were not listed: the history is incomplete.]");
+    }
+    text
+}
+
 fn commit_id(text: &str) -> bool {
     text.len() >= 7 && text.len() <= 40 && text.chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -72,17 +155,32 @@ async fn get(http: &reqwest::Client, token: Option<&str>, path: &str) -> Result<
     }
 }
 
-/// `Ok(None)` means there is nothing to read; an error means try again later.
-pub async fn fetch(http: &reqwest::Client, token: Option<&str>, repo: &str, u: &Update) -> Result<Option<Notes>> {
-    if let Some(to) = u.to_version.as_deref().filter(|to| u.from_version.as_deref() != Some(to)) {
-        for tag in tags(to) {
-            if let Some(release) = get(http, token, &format!("{repo}/releases/tags/{tag}")).await? {
-                let text = release["body"].as_str().unwrap_or_default().trim().to_string();
-                if !text.is_empty() {
-                    let url = release["html_url"].as_str().unwrap_or_default().to_string();
-                    return Ok(Some(Notes { kind: "release", url, text }));
-                }
+async fn release_of(http: &reqwest::Client, token: Option<&str>, repo: &str, version: &str) -> Result<Option<Value>> {
+    for tag in tags(version) {
+        if let Some(release) = get(http, token, &format!("{repo}/releases/tags/{tag}")).await? {
+            return Ok(Some(release));
+        }
+    }
+    Ok(None)
+}
+
+/// Notes for one repository. `Ok(None)` means there is nothing to read there.
+async fn from_repo(http: &reqwest::Client, token: Option<&str>, repo: &str, u: &Update) -> Result<Option<Notes>> {
+    if let Some(to) = u.to_version.as_deref().filter(|to| u.from_version.as_deref() != Some(to))
+        && let Some(release) = release_of(http, token, repo, to).await?
+    {
+        let url = release["html_url"].as_str().unwrap_or_default().to_string();
+        if let Some(from) = u.from_version.as_deref() {
+            let list = get(http, token, &format!("{repo}/releases?per_page=100")).await?;
+            let list = list.as_ref().and_then(|l| l.as_array()).cloned().unwrap_or_default();
+            let (releases, reaches_back) = between(&list, from, to);
+            if releases.len() > 1 {
+                return Ok(Some(Notes { kind: "releases", url, text: join(&releases, reaches_back) }));
             }
+        }
+        let text = release["body"].as_str().unwrap_or_default().trim().to_string();
+        if !text.is_empty() {
+            return Ok(Some(Notes { kind: "release", url, text }));
         }
     }
     let (Some(from), Some(to)) = (u.from_revision.as_deref(), u.to_revision.as_deref()) else {
@@ -110,9 +208,36 @@ pub async fn fetch(http: &reqwest::Client, token: Option<&str>, repo: &str, u: &
     Ok(Some(Notes { kind: "commits", url, text: lines.join("\n") }))
 }
 
+/// `configured` wins. Otherwise every candidate is tried; a guessed one only counts if it has a
+/// release for the new version, so another project's notes are never summarized.
+pub async fn fetch(
+    http: &reqwest::Client,
+    token: Option<&str>,
+    configured: Option<&str>,
+    u: &Update,
+) -> Result<Option<Notes>> {
+    if let Some(repo) = configured.and_then(repo_slug) {
+        return from_repo(http, token, &repo, u).await;
+    }
+    let label = u.source.as_deref().and_then(repo_slug);
+    for repo in candidates(&u.image_ref, u.source.as_deref()) {
+        if label.as_deref() != Some(repo.as_str()) {
+            let Some(to) = u.to_version.as_deref() else { continue };
+            if release_of(http, token, &repo, to).await?.is_none() {
+                continue;
+            }
+        }
+        if let Some(notes) = from_repo(http, token, &repo, u).await? {
+            return Ok(Some(notes));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn repositories() {
@@ -121,6 +246,34 @@ mod tests {
         assert_eq!(repo_slug("https://github.com/o/r/tree/main/x").as_deref(), Some("o/r"));
         assert_eq!(repo_slug("https://gitlab.com/o/r"), None);
         assert_eq!(repo_slug("github:../r"), None);
+    }
+
+    #[test]
+    fn the_project_is_guessed_from_the_image_and_wrappers_come_last() {
+        assert_eq!(candidates("ghcr.io/o/app:latest", None), ["o/app"]);
+        assert_eq!(candidates("redis:7", None), ["redis/redis"]);
+        assert_eq!(
+            candidates("lscr.io/linuxserver/app:latest", Some("https://github.com/linuxserver/docker-app")),
+            ["app/app", "linuxserver/docker-app"]
+        );
+        assert_eq!(candidates("o/app:1", Some("https://github.com/real/app")), ["real/app", "o/app"]);
+    }
+
+    #[test]
+    fn every_release_in_the_range_is_read() {
+        let release = |tag: &str| json!({"tag_name": tag, "body": format!("notes {tag}")});
+        let list = [release("v2.0.0"), release("v1.3.0"), release("v1.2.0"), release("v1.1.0"), release("v2.1.0")];
+        let (picked, reaches_back) = between(&list, "1.1.0", "2.0.0");
+        assert_eq!(picked.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["v2.0.0", "v1.3.0", "v1.2.0"]);
+        assert!(reaches_back);
+        assert!(!between(&list[..3], "1.0.0", "2.0.0").1);
+        assert!(between(&list, "main", "2.0.0").0.is_empty());
+    }
+
+    #[test]
+    fn alarming_lines_survive_the_cut() {
+        let body = format!("{}\nBREAKING: rename your key", "- small fix\n".repeat(100));
+        assert!(shorten(&body, 100).contains("BREAKING"));
     }
 
     #[test]

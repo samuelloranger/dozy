@@ -1,6 +1,6 @@
 # dozy : design (v1)
 
-Statut : **phase 1 (observateur) construite et en marche.** Révisé après revue adverse ; la phase 2 attend la porte de sortie de la phase 1.
+Statut : **observateur et mises à jour en marche depuis le 2026-12-22**, à la demande du propriétaire, sans attendre la porte de 14 jours de la phase 1. Écarts : sauvegardes = dumps frais du job de nuit (pas de dump ciblé) ; boutons dans la page dès maintenant. Ajouté le même jour : reprise après interruption, délai de maturation, notes sur toute la plage de versions, vérification sans tirer, nouveaux tags signalés, réglages, journaux et redémarrage dans la page. Reste à faire : webhook signé par le jeton OIDC de GitHub.
 Dozy : tu peux somnoler, il regarde.
 
 L'annexe propre à l'instance (services, migration) est hors de ce repo :

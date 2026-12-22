@@ -15,6 +15,8 @@ pub struct Observation {
     /// One-shot jobs end with code 0 and are not meant to restart.
     pub one_shot: bool,
     pub probe_failures_in_a_row: i64,
+    /// Still only `created` well after the update: it was never started.
+    pub never_started: bool,
 }
 
 pub const RESTART_LOOP: i64 = 3;
@@ -23,6 +25,13 @@ pub const PROBE_FAILURES: i64 = 3;
 /// A hard failure, visible right away.
 pub fn failure(o: &Observation) -> Option<&'static str> {
     if o.stop_requested && matches!(o.state.as_str(), "exited" | "created" | "") {
+        return None;
+    }
+    if o.never_started {
+        return Some("never started");
+    }
+    // Docker labels a finished job "unhealthy" once it has exited: its exit code is what counts.
+    if o.one_shot && o.state == "exited" && o.exit_code == 0 {
         return None;
     }
     if o.oom {
@@ -78,6 +87,75 @@ pub fn final_verdict(o: &Observation, e: &Evidence) -> Verdict {
     }
 }
 
+/// What Dozy may do with a new image of a service.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lane {
+    /// Apply, then watch.
+    Auto,
+    /// Wait for the owner.
+    #[default]
+    Ask,
+    /// Never touch it.
+    Never,
+}
+
+#[derive(Debug, Default)]
+pub struct Candidate<'a> {
+    pub floor: Lane,
+    pub from_version: Option<&'a str>,
+    pub to_version: Option<&'a str>,
+    /// The summarizer's opinion. It can only make Dozy more careful.
+    pub risk: Option<&'a str>,
+    /// A summarizer is configured but did not answer.
+    pub summary_failed: bool,
+    pub stateful: bool,
+    pub backup_fresh: bool,
+    /// The image has been around for at least the chosen delay.
+    pub mature: bool,
+}
+
+/// `Ok(())` means apply now; otherwise the reason to wait for the owner.
+pub fn may_apply(c: &Candidate) -> Result<(), &'static str> {
+    if c.floor != Lane::Auto {
+        return Err("approval required");
+    }
+    if major_bump(c.from_version, c.to_version) {
+        return Err("major version");
+    }
+    if c.risk == Some("high") {
+        return Err("breaking changes");
+    }
+    if c.stateful && !c.backup_fresh {
+        return Err("no fresh backup");
+    }
+    if c.stateful && c.summary_failed {
+        return Err("no summary");
+    }
+    if !c.mature {
+        return Err("maturing");
+    }
+    Ok(())
+}
+
+/// `1.4.2 -> 2.0.0`. Versions that are not numbers, or dates, say nothing.
+pub fn major_bump(from: Option<&str>, to: Option<&str>) -> bool {
+    let major = |v: &str| {
+        let bare = v.strip_prefix('v').unwrap_or(v);
+        let (first, rest) = bare.split_once('.')?;
+        (!rest.is_empty()).then(|| first.parse::<u64>().ok()).flatten().filter(|n| *n < 1000)
+    };
+    match (from.and_then(major), to.and_then(major)) {
+        (Some(a), Some(b)) => b > a,
+        _ => false,
+    }
+}
+
+/// Going back is automatic only when it cannot lose data: a stateless service that broke right away.
+pub fn may_roll_back(enabled: bool, stateful: bool, seconds_since_apply: i64, first_checkpoint: i64) -> bool {
+    enabled && !stateful && seconds_since_apply <= first_checkpoint
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +165,43 @@ mod tests {
     }
     fn whole(probe_successes: i64) -> Evidence {
         Evidence { watched_whole_window: true, probe_successes }
+    }
+
+    fn candidate() -> Candidate<'static> {
+        Candidate {
+            floor: Lane::Auto, from_version: Some("1.2.0"), to_version: Some("1.3.0"), mature: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_a_quiet_update_on_the_auto_lane_is_applied() {
+        assert_eq!(may_apply(&candidate()), Ok(()));
+        assert!(may_apply(&Candidate { floor: Lane::Ask, ..candidate() }).is_err());
+        assert!(may_apply(&Candidate { floor: Lane::Never, ..candidate() }).is_err());
+        assert_eq!(may_apply(&Candidate { to_version: Some("2.0.0"), ..candidate() }), Err("major version"));
+        assert_eq!(may_apply(&Candidate { risk: Some("high"), ..candidate() }), Err("breaking changes"));
+        assert_eq!(may_apply(&Candidate { stateful: true, ..candidate() }), Err("no fresh backup"));
+        let unsummarized = Candidate { stateful: true, backup_fresh: true, summary_failed: true, ..candidate() };
+        assert_eq!(may_apply(&unsummarized), Err("no summary"));
+        assert_eq!(may_apply(&Candidate { mature: false, ..candidate() }), Err("maturing"));
+    }
+
+    #[test]
+    fn major_versions() {
+        assert!(major_bump(Some("v3.4.0"), Some("v4.0.0")));
+        assert!(!major_bump(Some("3.4.0"), Some("3.5.0")));
+        assert!(!major_bump(Some("2026.12.1"), Some("2027.1.0")));
+        assert!(!major_bump(Some("main"), Some("main")));
+        assert!(!major_bump(None, Some("2.0")));
+    }
+
+    #[test]
+    fn data_is_never_rolled_back_alone() {
+        assert!(may_roll_back(true, false, 60, 600));
+        assert!(!may_roll_back(true, true, 60, 600));
+        assert!(!may_roll_back(true, false, 601, 600));
+        assert!(!may_roll_back(false, false, 60, 600));
     }
 
     #[test]
@@ -116,6 +231,7 @@ mod tests {
             Observation { health: "unhealthy".into(), ..running() },
             Observation { oom: true, ..running() },
             Observation { probe_failures_in_a_row: 3, ..running() },
+            Observation { state: "created".into(), never_started: true, ..Default::default() },
         ] {
             assert!(failure(&o).is_some(), "{o:?}");
             assert_eq!(final_verdict(&o, &whole(9)), Verdict::Failed);
@@ -129,5 +245,7 @@ mod tests {
         assert_eq!(final_verdict(&stopped, &whole(0)), Verdict::Stopped);
         let job = Observation { state: "exited".into(), one_shot: true, ..Default::default() };
         assert_eq!(failure(&job), None);
+        assert_eq!(failure(&Observation { health: "unhealthy".into(), ..job.clone() }), None);
+        assert!(failure(&Observation { exit_code: 1, ..job }).is_some());
     }
 }

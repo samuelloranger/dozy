@@ -31,6 +31,21 @@ pub fn reason(code: &str) -> &str {
         "exited on its own" => "s’est arrêté tout seul",
         "probe failing" => "la sonde ne répond plus",
         "seen late" => "vue trop tard pour couvrir la fenêtre",
+        "approval required" => "attend ton OK",
+        "major version" => "version majeure",
+        "breaking changes" => "changement cassant",
+        "no fresh backup" => "pas de sauvegarde récente",
+        "no summary" => "résumé indisponible",
+        "apply failed" => "la mise à jour n’a pas pu s’appliquer",
+        "never started" => "le conteneur n’a jamais démarré",
+        "maturing" => "laissée mûrir",
+        "found on request" => "trouvée à ta demande",
+        "interrupted" => "interrompue, puis réparée",
+        "not waiting" => "cette mise à jour n’attend plus",
+        "changed since" => "le service a changé depuis la vérification",
+        "excluded" => "service exclu des mises à jour",
+        "shutting down" => "Dozy redémarre, réessaie dans un instant",
+        "asked by the owner" => "à ta demande",
         other => other,
     }
 }
@@ -56,20 +71,44 @@ async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -
 }
 
 pub async fn failure(app: &App, u: &Update) -> Result<()> {
-    let message = format!(
-        "{} {} : {}. Dozy n’a rien changé.",
-        name(&u.key),
-        version(u),
-        reason(u.reason.as_deref().unwrap_or("échec"))
-    );
+    let after = if u.status == "rolled_back" {
+        "L’ancienne image est remise."
+    } else if u.reason.as_deref() == Some("interrupted") && u.last_error.is_some() {
+        "La remise en route a échoué : vérifie le service maintenant."
+    } else if matches!(u.reason.as_deref(), Some("interrupted" | "apply failed")) {
+        "L’ancienne image est remise."
+    } else if u.origin == "dozy" {
+        "Rien n’a été annulé : décide sur la page."
+    } else {
+        "Dozy n’a rien changé."
+    };
+    let message =
+        format!("{} {} : {}. {after}", name(&u.key), version(u), reason(u.reason.as_deref().unwrap_or("échec")));
     send(app, "Dozy : une mise à jour a échoué", &message, 4, &format!("/update/{}", u.id)).await
+}
+
+pub async fn deployed(app: &App, name: &str, outcome: &Result<String>) -> Result<()> {
+    match outcome {
+        Ok(state) if state == "no change" => {
+            send(app, "Dozy : déploiement sans effet", &format!("{name} : aucune image n’a changé."), 3, "/").await
+        }
+        Ok(_) => send(app, "Dozy : déploiement réussi", &format!("{name} est en santé."), 3, "/").await,
+        Err(e) => send(app, "Dozy : déploiement en échec", &format!("{name} : {e:#}"), 4, "/").await,
+    }
 }
 
 /// Title, text and priority of the daily message.
 pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
+    // Finished one-shot jobs are part of an application's update, not news of their own.
+    let updates: Vec<Update> = updates.iter().filter(|u| u.status != "done").cloned().collect();
+    let updates = updates.as_slice();
     let with = |status: &str| updates.iter().filter(|u| u.status == status).collect::<Vec<_>>();
-    let failed = with("failed");
+    let mut failed = with("failed");
+    failed.extend(with("rolled_back"));
+    let mut waiting = with("pending");
+    waiting.retain(|u| !u.scheduled());
     let title = match failed.len() {
+        0 if !waiting.is_empty() => format!("Dozy : {} en attente", waiting.len()),
         0 => "Dozy : rien à régler".to_string(),
         1 => "Dozy : 1 échec".to_string(),
         n => format!("Dozy : {n} échecs"),
@@ -78,20 +117,28 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
         return (title, "Aucune mise à jour depuis hier.".into(), 2);
     }
     let mut lines = vec![format!(
-        "{} mise(s) à jour : {} saine(s), {} non testée(s), {} sous surveillance, {} en échec.",
+        "{} mise(s) à jour : {} saine(s), {} non testée(s), {} sous surveillance, {} en échec, {} en attente.",
         updates.len(),
         with("ok").len(),
         with("untested").len(),
         with("watching").len(),
-        failed.len()
+        failed.len(),
+        waiting.len()
     )];
     // Failures first, then what the notes call risky.
     let mut ordered: Vec<&Update> = updates.iter().collect();
-    ordered.sort_by_key(|u| (u.status != "failed", u.risk.as_deref() != Some("high")));
+    ordered.sort_by_key(|u| {
+        (!matches!(u.status.as_str(), "failed" | "rolled_back"), u.status != "pending", u.risk.as_deref() != Some("high"))
+    });
     for u in ordered.iter().take(10) {
         let mut line = format!("• {} {}", name(&u.key), version(u));
-        if u.status == "failed" {
+        if matches!(u.status.as_str(), "failed" | "rolled_back") {
             line.push_str(&format!(" : {}", reason(u.reason.as_deref().unwrap_or("échec"))));
+            if u.status == "rolled_back" {
+                line.push_str(", ancienne image remise");
+            }
+        } else if u.status == "pending" {
+            line.push_str(&format!(" : en attente ({})", reason(u.reason.as_deref().unwrap_or("approval required"))));
         } else if let Some(summary) = &u.summary {
             line.push_str(&format!(" : {summary}"));
         } else if u.notes_kind.as_deref() == Some("none") {
@@ -112,9 +159,30 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
 
 pub async fn digest(app: &App, now: i64) -> Result<()> {
     let since = app.store.meta("last_digest_at")?.and_then(|v| v.parse().ok()).unwrap_or(now - 86400);
-    let updates = app.store.since(since)?;
-    let (title, message, priority) = compose(&updates, app.brain.backend != Backend::None);
+    let mut updates = app.store.since(since)?;
+    // What waits for the owner is repeated every day, however old.
+    for old in app.store.waiting()?.into_iter().filter(|u| u.status == "pending") {
+        if !updates.iter().any(|u| u.id == old.id) {
+            updates.push(old);
+        }
+    }
+    let (title, mut message, mut priority) = compose(&updates, app.brain.backend != Backend::None);
+    let tags = app.store.new_tags(true)?;
+    if !tags.is_empty() {
+        let list: Vec<String> =
+            tags.iter().take(8).map(|t| {
+                let major = if crate::policy::major_bump(Some(&t.current), Some(&t.latest)) { " (majeure)" } else { "" };
+                format!("{} {} → {}{major}", name(&t.key), t.current, t.latest)
+            }).collect();
+        message.push_str(&format!("\nNouvelles versions (à changer dans le compose) : {}", list.join(", ")));
+    }
+    let failed_deploys = app.store.deploys(since)?.iter().filter(|d| d.outcome.as_deref() == Some("failed")).count();
+    if failed_deploys > 0 {
+        message.push_str(&format!("\n{failed_deploys} déploiement(s) en échec."));
+        priority = 4;
+    }
     send(app, &title, &message, priority, "/").await?;
+    app.store.tags_announced()?;
     app.store.set_meta("last_digest_at", &now.to_string())
 }
 
