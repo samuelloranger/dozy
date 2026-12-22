@@ -1,5 +1,6 @@
 //! The frame around every page, and the small pieces of text they all share.
 
+use super::assets::{head_links, owl_url};
 use crate::App;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -70,12 +71,12 @@ pub(super) fn layout(app: &App, active: &str, title: &str, needs: usize, content
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (title) " · Dozy" }
-                link rel="icon" href="/assets/owl.svg" type="image/svg+xml";
-                link rel="stylesheet" href="/assets/style.css";
+                link rel="icon" href=(owl_url()) type="image/svg+xml";
+                (head_links())
             }
             body {
                 div class="frame" {
-                    div class="brand" { img src="/assets/owl.svg" alt="" width="30" height="30"; "Dozy" }
+                    div class="brand" { img src=(owl_url()) alt="" width="30" height="30"; "Dozy" }
                     div class="top" {
                         span class="stamp" {
                             @if let Some(at) = checked { "Dernier passage à " (when(at)) } @else { "Aucun passage encore" }

@@ -17,7 +17,6 @@ mod widgets;
 
 use crate::App;
 use anyhow::Result;
-use axum::http::header;
 use axum::middleware;
 use axum::{Router, routing::{get, post}};
 use std::sync::Arc;
@@ -38,8 +37,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/settings/updates", post(settings::save_updates))
         .route("/settings/brain", post(settings::save_brain))
         .route("/settings/test", post(settings::test_brain))
-        .route("/assets/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], assets::STYLE) }))
-        .route("/assets/owl.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], assets::OWL) }))
+        .route("/assets/style.css", get(assets::style))
+        .route("/assets/owl.svg", get(assets::owl))
         .route("/assets/{font}", get(assets::font))
         .layer(middleware::from_fn_with_state(app.clone(), security::require_login));
     Router::new()

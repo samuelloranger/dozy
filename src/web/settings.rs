@@ -1,5 +1,6 @@
 //! The global settings and the summarizer, plus what saving a form involves.
 
+use super::assets::head_links;
 use super::layout::{Failure, Page, layout, when};
 use super::queries::needs;
 use super::security::{refused, token};
@@ -35,7 +36,7 @@ pub(super) fn saved(app: &Arc<App>, back: &str, note: &str) -> Response {
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 meta http-equiv="refresh" content=(format!("8;url={back}"));
                 title { "Enregistré · Dozy" }
-                link rel="stylesheet" href="/assets/style.css";
+                (head_links())
             }
             body { main class="sheet" {
                 h1 { "Enregistré" }
@@ -51,7 +52,7 @@ pub(super) fn invalid(back: &str, error: &str) -> Response {
     let page = html! {
         (maud::DOCTYPE)
         html lang="fr" {
-            head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1"; link rel="stylesheet" href="/assets/style.css"; }
+            head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1"; (head_links()) }
             body { main class="sheet" { h1 { "Non enregistré" } p class="lede" { (error) } p class="more" { a class="btn" href=(back) { "Corriger" } } } }
         }
     };
