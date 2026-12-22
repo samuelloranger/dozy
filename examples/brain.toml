@@ -1,0 +1,11 @@
+backend = "none"
+
+# Any OpenAI-compatible API:
+# backend = "openai"
+# base_url = "http://localhost:8080/v1"
+# model = "qwen3.5-4b"
+# api_key_env = "DOZY_LLM_KEY"
+
+# Or opencode:
+# backend = "opencode"
+# model = "provider/model"

@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dozy</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%20role%3D%22img%22%20aria-label%3D%22Dozy%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%22116%22%20fill%3D%22%2314303a%22%2F%3E%3Cg%20transform%3D%22translate(0%20-24)%22%3E%20%3Cpath%20d%3D%22M88%20134c0-18%2020-28%2034-16l66%2054c21-9%2044-14%2068-14s47%205%2068%2014l66-54c14-12%2034-2%2034%2016v164c0%2090-75%20144-168%20144S88%20388%2088%20298z%22%20fill%3D%22%235bb8cc%22%2F%3E%20%3Ccircle%20cx%3D%22180%22%20cy%3D%22278%22%20r%3D%2274%22%20fill%3D%22%232f7f97%22%2F%3E%3Ccircle%20cx%3D%22332%22%20cy%3D%22278%22%20r%3D%2274%22%20fill%3D%22%23fff6e3%22%2F%3E%20%3Cpath%20d%3D%22M136%20282c18%2030%2070%2030%2088%200M146%20300l-10%2018M180%20307v21M214%20300l10%2018%22%20fill%3D%22none%22%20stroke%3D%22%23fff6e3%22%20stroke-width%3D%2215%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%20%3Ccircle%20cx%3D%22332%22%20cy%3D%22282%22%20r%3D%2240%22%20fill%3D%22%230d2027%22%2F%3E%3Ccircle%20cx%3D%22348%22%20cy%3D%22266%22%20r%3D%2214%22%20fill%3D%22%23fff6e3%22%2F%3E%20%3Cpath%20d%3D%22M228%20346h56l-28%2044z%22%20fill%3D%22%23ffd98a%22%20stroke%3D%22%23ffd98a%22%20stroke-width%3D%2216%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* framed-sheet: tinted L frame, white sheet, one hue on data. Frame tinted from the night-watch teal. */
+:root{
+  color-scheme:light;
+  --ground:#eef4f4;--surface:#fff;--raised:#f4f7f7;--active:#dfe9e9;--border:#e3e8e9;--rule:#eef1f2;--control:#c6ced0;
+  --text:#131617;--muted:#545b5d;--accent:#1b6c80;--on-accent:#fff;--primary:#152b30;--on-primary:#fff;
+  --pos:#1e7b4f;--neg:#c4242a;--warn:#92400e;
+  --pos-bg:#dcfae5;--pos-ink:#04250e;--neg-bg:#ffedea;--neg-ink:#831c1e;--warn-bg:#fff6dc;--warn-ink:#7c3609;--neu-bg:#e9eded;--neu-ink:#2f3536;
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --ground:#0b0e0f;--surface:#131617;--raised:#1b1f20;--active:#1e2a2c;--border:#272d2e;--rule:#1f2425;--control:#465052;
+  --text:#f2f5f5;--muted:#a6b0b2;--accent:#5bb8cc;--on-accent:#06181d;--primary:#f2f5f5;--on-primary:#0b0e0f;
+  --pos:#4ec98a;--neg:#f0727a;--warn:#e8ac52;
+  --pos-bg:#15301f;--pos-ink:#7fdcab;--neg-bg:#341a1d;--neg-ink:#ffa3a8;--warn-bg:#33270f;--warn-ink:#f2c273;--neu-bg:#23292a;--neu-ink:#c6cecf;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ground);color:var(--text);font:14px/1.45 "IBM Plex Sans",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;touch-action:manipulation}
+a{color:var(--accent);text-underline-offset:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px;overflow-wrap:anywhere}
+
+.demo{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:center;background:var(--primary);color:var(--on-primary);font-size:12px;padding:6px 12px}
+.demo label{display:flex;gap:6px;align-items:center}
+.demo select,.demo button{color:var(--on-primary);background:transparent;border:1px solid currentColor;border-radius:6px;min-height:28px;padding:0 8px}
+.demo option{color:#111;background:#fff}
+
+.frame{display:grid;grid-template-columns:228px minmax(0,1fr);grid-template-rows:48px minmax(0,1fr);min-height:calc(100dvh - 41px)}
+.brand{display:flex;align-items:center;gap:10px;padding:0 16px;font-weight:600;font-size:16px}
+.brand svg{width:30px;height:30px;flex:none}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 16px 0 0}
+.search{display:flex;align-items:center;gap:8px;width:min(440px,100%);height:32px;padding:0 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--muted)}
+.search input{flex:1;min-width:0;border:0;background:none;outline:none}
+.search:focus-within{outline:2px solid var(--accent)}
+.stamp{color:var(--muted);font-size:12px;white-space:nowrap}
+nav.side{display:flex;flex-direction:column;gap:2px;padding:8px}
+nav.side button{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:8px;text-align:left}
+nav.side button[aria-current=page]{background:var(--active);font-weight:500}
+nav.side .count{margin-left:auto;font-size:11px;font-weight:600;background:var(--warn-bg);color:var(--warn-ink);border-radius:99px;padding:1px 7px}
+nav.side .foot{margin-top:auto;padding:10px;color:var(--muted);font-size:12px}
+main.sheet{background:var(--surface);border:1px solid var(--border);border-radius:16px;margin:0 8px 8px 0;padding:24px;min-width:0}
+
+.title{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+h1{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+h2{font-size:16px;font-weight:600}
+.title .grow{flex:1}
+.lede{color:var(--muted);margin-top:4px;max-width:70ch}
+.crumb{color:var(--muted);font-size:12px;margin-bottom:6px}
+.crumb button{color:var(--accent);min-height:24px}
+.pill{display:inline-flex;align-items:center;gap:5px;flex:none;white-space:nowrap;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:500;background:var(--neu-bg);color:var(--neu-ink)}
+.pill svg.i{width:12px;height:12px;stroke-width:2.4}
+.pill.pos{background:var(--pos-bg);color:var(--pos-ink)}.pill.neg{background:var(--neg-bg);color:var(--neg-ink)}.pill.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--control);background:var(--surface);font-weight:500;white-space:nowrap;transition:transform .12s cubic-bezier(.23,1,.32,1),background-color .15s}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn.text{border-color:transparent;color:var(--accent);padding:0 8px}
+.btn:active{transform:scale(.97)}
+@media (hover:hover){.btn:not(.primary):hover{background:var(--raised)}nav.side button:hover{background:var(--active)}tbody tr[data-open]:hover{background:var(--raised)}}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+
+.stack{display:grid;gap:24px;margin-top:24px}
+.card{border:1px solid var(--border);border-radius:8px;padding:20px;min-width:0}
+.card>header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:baseline;margin-bottom:12px}
+.card>header span{color:var(--muted);font-size:12px}
+.need{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 24px;align-items:center;padding:16px 0;border-top:1px solid var(--rule)}
+.need:first-of-type{border-top:0;padding-top:0}.need:last-child{padding-bottom:0}
+.need h3{font-size:16px;font-weight:600;margin-top:6px}
+.need p{color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);border-radius:8px}
+.kpis div{padding:14px 20px;border-left:1px solid var(--border)}.kpis div:first-child{border-left:0}
+.kpis dt{font-weight:500;font-size:13px}.kpis dd{font-size:28px;line-height:1.2;margin-top:2px}
+.kpis small{display:block;color:var(--muted);font-size:12px}
+.kpis .bad dd{color:var(--neg)}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+
+/* signature: the night. One row per update on a shared axis. */
+.night{--label:112px}
+.night .row{display:grid;grid-template-columns:var(--label) minmax(0,1fr);align-items:center;gap:12px;height:34px;width:100%;text-align:left;border-radius:6px}
+.night button.row:hover{background:var(--raised)}
+.night .nm{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
+.track{position:relative;height:100%}
+.track i{position:absolute;display:block}
+.bar{top:13px;height:8px;border-radius:99px;background:var(--accent)}
+.bar.future{background:transparent;border:1.5px dashed var(--accent)}
+.tick{top:11px;width:2px;height:12px;background:var(--text);opacity:.55}
+.end{top:9px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:2px solid var(--surface)}
+.end.pos{background:var(--pos)}.end.neu{background:var(--muted)}.end.neg{background:var(--neg);border-radius:3px}
+.end.open{background:var(--surface);border:2px solid var(--accent)}
+.back{top:16px;height:0;border-top:2px dotted var(--neg)}
+.axis{display:grid;grid-template-columns:var(--label) minmax(0,1fr);gap:12px;color:var(--muted);font-size:11px;margin-top:6px}
+.axis .track{height:16px}.axis .track span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.nowline{top:0;bottom:0;width:1px;background:var(--text);opacity:.5}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;color:var(--muted);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend b{display:inline-block;width:16px;height:6px;border-radius:99px;background:var(--accent)}
+.legend b.f{background:transparent;border:1.5px dashed var(--accent);height:8px}
+.legend b.d{width:10px;height:10px;border-radius:50%;background:var(--pos)}.legend b.n{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.legend b.x{width:10px;height:10px;border-radius:2px;background:var(--neg)}
+
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:0 12px 8px 0}
+td{padding:0 12px 0 0;height:48px;border-top:1px solid var(--rule);vertical-align:middle}
+th:last-child,td:last-child{padding-right:0}
+td .sub{display:block;color:var(--muted);font-size:12px}
+td b{font-weight:500}
+tr[data-open]{cursor:pointer}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--border);margin:20px 0 16px;overflow-x:auto}
+.tabs button{height:36px;border-bottom:2px solid transparent;color:var(--muted);white-space:nowrap}
+.tabs button[aria-selected=true]{border-color:var(--accent);color:var(--text);font-weight:600}
+.kv{display:grid;gap:0}
+.kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--rule)}
+.kv div:first-child{border-top:0}
+.kv dt{color:var(--muted)}.kv dd{text-align:right;min-width:0}
+blockquote{background:var(--raised);border-radius:8px;padding:12px 14px}
+blockquote+blockquote{margin-top:8px}
+blockquote footer{font-size:12px;margin-top:4px}
+pre{background:var(--raised);border-radius:8px;padding:12px;font:12px/1.7 "IBM Plex Mono",monospace;overflow-x:auto}
+pre em{font-style:normal;color:var(--neg-ink);background:var(--neg-bg)}
+.check{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--rule);min-height:44px}
+.check:first-of-type{border-top:0}
+.check input{width:18px;height:18px;margin-top:1px;accent-color:var(--accent);flex:none}
+.note{color:var(--muted);font-size:12px}
+.empty{border:1px dashed var(--control);border-radius:8px;padding:28px 16px;text-align:center;color:var(--muted)}
+.empty b{display:block;color:var(--text);font-size:16px;margin-bottom:2px}
+.sk{background:var(--neu-bg);border-radius:6px}
+.field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:12px 32px;padding:24px 0;border-top:1px solid var(--border)}
+.field:first-child{border-top:0;padding-top:0}
+.field p{color:var(--muted)}
+.f{display:grid;gap:4px;margin-bottom:12px;max-width:420px}.f label{font-weight:500}
+.f input,.f select{height:40px;padding:0 10px;border:1px solid var(--control);border-radius:6px;background:var(--surface);min-width:0;width:100%}
+@media (max-width:700px){.f input,.f select{height:44px;font-size:16px}}
+.opt{display:flex;gap:10px;padding:8px 0;align-items:flex-start;min-height:44px}
+.opt input{width:18px;height:18px;margin-top:1px;accent-color:var(--accent)}
+.ntfy{background:var(--raised);border-radius:12px;padding:14px 16px;max-width:380px}
+.ntfy b{display:block}
+dialog{margin:auto;width:min(440px,calc(100vw - 32px));border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);padding:20px;box-shadow:0 16px 48px rgb(0 0 0/.25)}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog p{color:var(--muted);margin:6px 0 16px}
+.toast{position:fixed;left:16px;right:16px;bottom:80px;max-width:420px;margin:0 auto;background:var(--primary);color:var(--on-primary);padding:12px 16px;border-radius:8px;z-index:9}
+.tabbar{display:none}
+[hidden]{display:none!important}
+
+@media (max-width:1100px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){
+  .frame{display:block}
+  .brand{height:48px}
+  .top,nav.side{display:none}
+  main.sheet{border-radius:16px 16px 0 0;margin:0;border-width:1px 0 0;padding:20px 16px 96px;min-height:70dvh}
+  .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;background:var(--ground);border-top:1px solid var(--border);padding:4px 4px calc(4px + env(safe-area-inset-bottom));z-index:8}
+  .tabbar button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:48px;justify-content:center;font-size:11.5px;color:var(--muted);border-radius:8px}
+  .tabbar button[aria-current=page]{background:var(--active);color:var(--text);font-weight:600}
+  .tabbar svg.i{width:20px;height:20px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis div:nth-child(3){border-left:0}.kpis div:nth-child(n+3){border-top:1px solid var(--border)}
+  .need{grid-template-columns:minmax(0,1fr)}
+  .need .btns{margin-top:6px}
+  .btn{height:44px}
+  .card{padding:16px}
+  .note,td .sub,.card>header span,.legend,.kpis small,.crumb,.axis,.pill{font-size:13px}
+  .axis .track span.wide{display:none}
+  .night{--label:100px}.night .nm{font-size:13px}
+  .night .row{height:40px}.night .track i.bar,.night .track i.back{margin-top:3px}.night .track i.tick,.night .track i.end{margin-top:3px}
+  .field{grid-template-columns:minmax(0,1fr)}
+  table,tbody,tr,td{display:block}
+  thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-top:1px solid var(--rule)}
+  td{height:auto;border:0;padding:0}
+  td:nth-child(n+3){grid-column:1/-1;color:var(--muted);font-size:13px}
+  td[data-l]:nth-child(n+3)::before{content:attr(data-l) " : "}
+  td .sub{display:inline;margin-left:6px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="demo">
+  <span>Maquette, données inventées.</span>
+  <label>État <select id="pick-state"><option value="busy">Matin chargé</option><option value="calm">Jour tranquille</option><option value="load">Chargement</option><option value="ai">IA en panne</option></select></label>
+  <button id="theme">Clair ou sombre</button>
+</div>
+
+<div class="frame">
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#14303a"/><g transform="translate(0 -24)"> <path d="M88 134c0-18 20-28 34-16l66 54c21-9 44-14 68-14s47 5 68 14l66-54c14-12 34-2 34 16v164c0 90-75 144-168 144S88 388 88 298z" fill="#5bb8cc"/> <circle cx="180" cy="278" r="74" fill="#2f7f97"/><circle cx="332" cy="278" r="74" fill="#fff6e3"/> <path d="M136 282c18 30 70 30 88 0M146 300l-10 18M180 307v21M214 300l10 18" fill="none" stroke="#fff6e3" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/> <circle cx="332" cy="282" r="40" fill="#0d2027"/><circle cx="348" cy="266" r="14" fill="#fff6e3"/> <path d="M228 346h56l-28 44z" fill="#ffd98a" stroke="#ffd98a" stroke-width="16" stroke-linejoin="round"/></g></svg><span data-name>Dozy</span></div>
+  <div class="top">
+    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="q" type="search" placeholder="Chercher un service…" aria-label="Chercher un service"></label>
+    <span class="stamp">Vérifié à 07:00, prochain passage à 06:20 demain</span>
+  </div>
+  <nav class="side" aria-label="Principal"></nav>
+  <main class="sheet" id="view" tabindex="-1"></main>
+</div>
+<nav class="tabbar" aria-label="Principal"></nav>
+<dialog id="confirm"><h2></h2><p></p><div class="btns"><button class="btn primary" value="ok"></button><button class="btn" value="no">Annuler</button></div></dialog>
+<div class="toast" role="status" hidden></div>
+
+<script>
+/* ---------- data (invented) ---------- */
+const NOW = 0;                 // hours relative to 07:00 today
+const CHECKS = [1/6, 1, 6, 24];
+const U = [
+  {id:'searxng',  from:'2026.12.21',to:'2026.12.22',at:-23/6, state:'rolled', note:'Boucle de redémarrage, ancienne image rétablie à 03:12.'},
+  {id:'adguardhome',from:'1.0.2',to:'1.0.3',at:-3.8, state:'watch', note:'Correctif de sécurité. Sonde HTTP réussie, aucun redémarrage.'},
+  {id:'freshrss', from:'1.31.0',to:'1.31.1',at:-3.7, state:'watch', note:'Correctifs d’affichage. Healthcheck réussi.'},
+  {id:'rawkoon',  from:'06e0f6f',to:'b41c2aa',at:-25, state:'ok', note:'Déploiement : la version attendue roule, santé réussie.'},
+  {id:'jackett',  from:'0.25.240',to:'0.25.242',at:-24.7, state:'untested', note:'Rien d’anormal, mais aucune sonde ne le prouve.'},
+  {id:'ntfy',     from:'2.38.3',to:'2.38.4',at:-24.5, state:'ok', note:'Healthcheck réussi pendant 24 h.'},
+];
+const P = {id:'immich',from:'3.4.0',to:'4.0.0',digest:'sha256:8c1f4b0e…a90e',state:'pending',age:'2 jours'};
+const S = [
+  ['immich','Demander','Healthcheck','immich-app/immich'],['adguardhome','Surveiller','Sonde HTTP','AdguardTeam/AdGuardHome'],
+  ['searxng','Automatique','Healthcheck','searxng/searxng'],['jackett','Automatique',null,'Jackett/Jackett'],['ntfy','Demander','Healthcheck','binwiederhier/ntfy'],
+  ['freshrss','Surveiller','Healthcheck','FreshRSS/FreshRSS'],['rawkoon','Surveiller','Healthcheck','commits'],['kopia','Demander','Healthcheck',null],['umami','Surveiller',null,null],
+];
+const STATE = {ok:['pos','Saine','check'],untested:['','Stable, non testée','minus'],watch:['','Sous surveillance','eye'],rolled:['neg','Revenue en arrière','undo'],pending:['warn','Attend ton OK','clock'],held:['','Gardée en attente','pause']};
+let calm=false, aiDown=false, loading=false, tab='all';
+
+/* ---------- helpers ---------- */
+const I = {check:'M20 6 9 17l-5-5',minus:'M5 12h14',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',undo:'M3 7v6h6M3 13a9 9 0 1 0 3-7',clock:'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',pause:'M9 5v14M15 5v14',
+  home:'M3 18h18M6 18a6 6 0 0 1 12 0M12 5v3',list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',box:'M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',gear:'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]}"/></svg>`;
+const pill=s=>{const[c,t,i]=STATE[s];return `<span class="pill ${c}">${icon(i)}${t}</span>`};
+const hhmm=h=>{const m=Math.round(((7+h)%24+24)%24*60);return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const when=h=>(7+h<0?'hier ':7+h>=24?'demain ':'')+hhmm(h);
+const count=s=>U.filter(u=>u.state===s).length;
+const needs=()=>calm?0:(P.state==='pending'?1:0)+count('rolled');
+
+/* ---------- the night ---------- */
+function night(){
+  const lo=-26,hi=22,x=h=>((Math.min(Math.max(h,lo),hi)-lo)/(hi-lo)*100).toFixed(2)+'%';
+  const w=(a,b)=>((Math.min(b,hi)-Math.max(a,lo))/(hi-lo)*100).toFixed(2)+'%';
+  const rows=[...U].sort((a,b)=>a.at-b.at).map(u=>{
+    const end=u.at+24; let m='';
+    if(u.state==='rolled'){m=`<i class="bar" style="left:${x(u.at)};width:6px"></i><i class="back" style="left:${x(u.at)};width:${w(u.at,NOW)}"></i><i class="end neg" style="left:${x(u.at+.1)}"></i>`}
+    else{
+      m=`<i class="bar" style="left:${x(u.at)};width:${w(u.at,Math.min(end,NOW))}"></i>`;
+      if(end>NOW)m+=`<i class="bar future" style="left:${x(NOW)};width:${w(NOW,end)}"></i>`;
+      m+=CHECKS.filter(c=>c<24&&u.at+c<=NOW).map(c=>`<i class="tick" style="left:${x(u.at+c)}"></i>`).join('');
+      m+=`<i class="end ${u.state==='ok'?'pos':u.state==='watch'?'open':'neu'}" style="left:${x(end)}"></i>`;
+    }
+    const label=`${u.id} : ${STATE[u.state][1]}, appliquée ${when(u.at)}`;
+    return `<button class="row" data-open="${u.id}" aria-label="${label}" title="${label}"><span class="nm">${u.id}</span><span class="track">${m}<i class="nowline" style="left:${x(NOW)}"></i></span></button>`;
+  }).join('');
+  const marks=[[-19,'12:00'],[-7,'00:00'],[NOW,'07:00'],[17,'00:00']].map(([h,t])=>`<span class="${h===-7?'wide':''}" style="left:${x(h)}">${h===NOW?'Maintenant':t}</span>`).join('');
+  return `<section class="card night"><header><h2>La nuit</h2><span>Chaque mise à jour et sa fenêtre de 24 h</span></header>${rows}
+  <div class="axis" aria-hidden="true"><span></span><span class="track">${marks}</span></div>
+  <div class="legend"><span><b></b>Surveillé</span><span><b class="f"></b>Reste à surveiller</span><span><b class="d"></b>Saine</span><span><b class="n"></b>Non testée</span><span><b class="x"></b>Retour en arrière</span></div></section>`;
+}
+
+/* ---------- views ---------- */
+const V={};
+V.releve=()=>{
+  if(loading)return `<div class="sk" style="height:28px;width:240px"></div><div class="stack"><div class="sk" style="height:150px"></div><div class="sk" style="height:84px"></div><div class="sk" style="height:250px"></div></div>`;
+  if(calm)return `<h1>La relève de ce matin</h1><div class="stack"><div class="empty"><b>Rien ne t’attend</b>Aucune mise à jour depuis hier. Le prochain passage est à 06:20 demain.</div></div>`;
+  const n=needs();
+  const need=[
+    P.state==='pending'?`<article class="need"><div>${pill('pending')} <span class="note">depuis ${P.age}</span><h3>immich ${P.from} → ${P.to}</h3><p>Une variable est renommée. Sans ce changement, le serveur ne démarre pas.</p></div><div class="btns"><button class="btn primary" data-open="immich">Voir avant d’appliquer</button><button class="btn" data-do="hold">Garder en attente</button></div></article>`:'',
+    U.some(u=>u.state==='rolled')?`<article class="need"><div>${pill('rolled')}<h3>searxng redémarrait en boucle</h3><p>L’ancienne image roule depuis 03:12. La nouvelle est bloquée.</p></div><div class="btns"><button class="btn" data-open="searxng">Voir la preuve</button></div></article>`:''].join('');
+  const k=[['Appliquées',U.length,'depuis hier matin'],['Saines',count('ok'),`et ${count('untested')} non testée`],['En surveillance',count('watch'),'verdict demain'],['Retour en arrière',count('rolled'),'automatique']];
+  console.assert(count('ok')+count('untested')+count('watch')+count('rolled')===U.length,'verdicts must add up');
+  const verdicts=U.filter(u=>u.state==='ok'||u.state==='untested').map(u=>`<tr data-open="${u.id}"><td><b>${u.id}</b><span class="sub mono">${u.from} → ${u.to}</span></td><td>${pill(u.state)}</td><td data-l="Preuve">${u.note}</td></tr>`).join('');
+  return `<div class="title"><h1>La relève de ce matin</h1>${n?`<span class="pill warn">${n} à régler</span>`:`<span class="pill pos">${icon('check')}Rien à régler</span>`}</div>
+  <p class="lede">${P.state==='pending'?'immich 4.0.0 attend ton OK. ':''}searxng est revenu en arrière tout seul pendant la nuit.</p>
+  <div class="stack">
+    ${need?`<section class="card"><header><h2>À toi de jouer</h2></header>${need}</section>`:''}
+    <dl class="kpis">${k.map(([l,v,s],i)=>`<div class="${i===3&&v?'bad':''}"><dt>${l}</dt><dd>${v}</dd><small>${s}</small></div>`).join('')}</dl>
+    <div class="cols">${night()}
+      <section class="card"><header><h2>Angles morts</h2><span>Ce qui empêche de juger</span></header><dl class="kv">
+        <div><dt>jackett</dt><dd><span class="pill warn">Aucune sonde</span></dd></div>
+        <div><dt>umami</dt><dd><span class="pill warn">Ni sonde ni notes</span></dd></div>
+        <div><dt>kopia</dt><dd><span class="pill warn">Notes à déclarer</span></dd></div></dl>
+        <p style="margin-top:12px"><button class="btn" data-go="services">Voir les services</button></p></section>
+    </div>
+    <section class="card"><header><h2>Verdicts de ce matin</h2><span>Fenêtres de 24 h terminées</span></header>
+      <table><thead><tr><th>Service</th><th>Verdict</th><th>Preuve</th></tr></thead><tbody>${verdicts}</tbody></table></section>
+  </div>`;
+};
+
+V.detail=id=>id==='immich'?immich():service(id);
+const crumb=n=>`<p class="crumb"><button data-go="releve">La relève</button> / ${n}</p>`;
+function immich(){
+  const pend=P.state==='pending'||P.state==='held';
+  return `${crumb('immich')}<div class="title"><h1>immich ${P.from} → ${P.to}</h1>${pill(P.state)}</div>
+  <p class="lede">Saut de version majeure : <span data-name>Dozy</span> ne l’applique jamais seul.</p>
+  <div class="stack"><div class="cols"><div style="display:grid;gap:24px">
+    <section class="card"><header><h2>Ce qui change</h2><span>${aiDown?'Résumé indisponible':'Résumé écrit par l’IA'}</span></header>
+      ${aiDown?`<div class="empty"><b>Le modèle ne répond pas</b>Les faits et les notes brutes restent disponibles.<br><button class="btn text" data-do="retry-ai">Réessayer le résumé</button></div>`
+      :`<p>La recherche de photos est plus rapide et les albums partagés se chargent par lots. Une variable de configuration change de nom et la base est migrée au premier démarrage.</p>`}</section>
+    <section class="card"><header><h2>Ce qui peut casser</h2><span>Citations exactes des notes</span></header>
+      <blockquote>“UPLOAD_PATH has been renamed to MEDIA_PATH. The server will not start with the old name.”<footer><a href="#" data-do="notes">Notes de la version 4.0.0</a></footer></blockquote>
+      <blockquote>“The database is migrated on first start. Downgrading is not supported.”<footer><a href="#" data-do="notes">Guide de migration</a></footer></blockquote></section>
+  </div><div style="display:grid;gap:24px">
+    <section class="card"><header><h2>Les faits</h2></header><dl class="kv">
+      <div><dt>Voie</dt><dd>Demander</dd></div><div><dt>Détectée</dt><dd>il y a ${P.age}</dd></div>
+      <div><dt>Image approuvée</dt><dd class="mono">${P.digest}</dd></div><div><dt>Sauvegarde</dt><dd>Dump de la base avant</dd></div><div><dt>Retour automatique</dt><dd>Non (base migrée)</dd></div></dl></section>
+    <section class="card"><header><h2>Avant d’appliquer</h2></header>${pend?`
+      <label class="check"><input type="checkbox" class="ck">J’ai renommé UPLOAD_PATH si je l’utilise.</label>
+      <label class="check"><input type="checkbox" class="ck">Je sais que la base ne reviendra pas en arrière toute seule.</label>
+      <div class="btns" style="margin-top:12px"><button class="btn primary" data-do="apply">Appliquer la 4.0.0</button><button class="btn" data-do="hold">Garder en attente</button></div>
+      <p class="note" id="why" style="margin-top:8px">Coche les deux cases pour appliquer.</p>`:`<p>Appliquée à 07:00. Verdict demain à 07:00.</p>`}</section>
+  </div></div></div>`;
+}
+function service(id){
+  const u=U.find(x=>x.id===id); if(!u)return `${crumb(id)}<h1>${id}</h1><div class="stack"><div class="empty"><b>Aucune mise à jour récente</b>Ce service n’a pas changé depuis que dozy le surveille.</div></div>`;
+  const bad=u.state==='rolled';
+  const rows=CHECKS.map(c=>{const t=u.at+c,past=t<=NOW;const label=c<1?'10 min':c+' h';
+    if(bad)return `<tr><td><b>${label}</b><span class="sub">${when(c<1?u.at+2/60:t)}</span></td><td>${c<1?'<span class="pill neg">Échec</span>':'<span class="note">Non mesuré</span>'}</td><td data-l="Redémarrages">${c<1?'5':'—'}</td><td data-l="Santé">${c<1?'unhealthy':'—'}</td></tr>`;
+    return `<tr><td><b>${label}</b><span class="sub">${when(t)}</span></td><td>${past?(u.state==='untested'?'<span class="pill">Rien d’anormal</span>':'<span class="pill pos">Réussi</span>'):'<span class="note">À venir</span>'}</td><td data-l="Redémarrages">${past?0:'—'}</td><td data-l="Santé">${past?(u.state==='untested'?'aucune sonde':'healthy'):'—'}</td></tr>`}).join('');
+  return `${crumb(id)}<div class="title"><h1>${id} ${u.from} → ${u.to}</h1>${pill(u.state)}<span class="grow"></span>${bad?'<button class="btn" data-do="retry">Réessayer cette version</button>':u.state==='watch'?'<button class="btn" data-do="rollback">Revenir à '+u.from+'</button>':''}</div>
+  <p class="lede">${u.note}</p>
+  <div class="stack"><section class="card"><header><h2>Points de contrôle</h2><span>Appliquée ${when(u.at)}</span></header>
+    <table><thead><tr><th>Moment</th><th>Résultat</th><th>Redémarrages</th><th>Santé</th></tr></thead><tbody>${rows}</tbody></table></section>
+  ${bad?`<section class="card"><header><h2>La preuve</h2><span>Journal du conteneur, autour de l’échec</span></header>
+<pre>03:10:04  starting searxng 2026.12.22
+03:10:06  <em>KeyError: 'default_theme'</em>
+03:10:06  <em>exit status 1</em>
+03:10:07  restarting (1/5)
+03:12:01  restored previous image, healthy</pre></section>`:''}</div>`;
+}
+
+V.historique=()=>{
+  const q=document.getElementById('q').value.trim().toLowerCase();
+  const all=[...(P.state!=='watch'?[{...P,at:-48,note:'Version majeure.'}]:[]),...U].filter(u=>(tab==='all'||(tab==='need'?['pending','held','rolled'].includes(u.state):u.state===tab))&&u.id.includes(q));
+  const tabs=[['all','Tout'],['need','À régler'],['watch','En surveillance'],['ok','Saines']];
+  return `<h1>Mises à jour</h1><p class="lede">${all.length} ${all.length>1?'résultats':'résultat'} sur les 7 derniers jours.</p>
+  <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}</button>`).join('')}</div>
+  ${all.length?`<table><thead><tr><th>Service</th><th>État</th><th>Version</th><th>Quand</th></tr></thead><tbody>${all.map(u=>`<tr data-open="${u.id}"><td><b>${u.id}</b></td><td>${pill(u.state)}</td><td data-l="Version" class="mono">${u.from} → ${u.to}</td><td data-l="Quand">${u.at<=-47?'il y a 2 jours':when(u.at)}</td></tr>`).join('')}</tbody></table>`
+  :`<div class="empty"><b>Aucune mise à jour ici</b>Change d’onglet ou efface la recherche.</div>`}`;
+};
+V.services=()=>{
+  const q=document.getElementById('q').value.trim().toLowerCase();
+  const list=S.filter(s=>s[0].includes(q)&&(tab!=='blind'||!s[2]||!s[3]));
+  return `<h1>Services</h1><p class="lede">Ce que dozy a le droit de faire seul, et ce qui lui manque pour juger.</p>
+  <div class="tabs" role="tablist"><button role="tab" aria-selected="${tab!=='blind'}" data-tab="all">Tous (${S.length})</button><button role="tab" aria-selected="${tab==='blind'}" data-tab="blind">Angles morts (${S.filter(s=>!s[2]||!s[3]).length})</button></div>
+  <table><thead><tr><th>Service</th><th>Voie</th><th>Preuve de santé</th><th>Source des notes</th></tr></thead><tbody>${list.map(([id,l,p,n])=>`<tr data-open="${id}"><td><b>${id}</b></td><td><span class="pill">${l}</span></td><td data-l="Santé">${p||'<span class="pill warn">Aucune</span>'}</td><td data-l="Notes" class="mono">${n||'<span class="pill warn">À déclarer</span>'}</td></tr>`).join('')}</tbody></table>
+  <p class="note" style="margin-top:16px">Ces réglages vivent dans le fichier TOML, versionné avec tes compose.</p>`;
+};
+V.reglages=()=>`<h1>Réglages</h1><div class="stack" style="gap:0">
+  <div class="field"><div><h2>Résumeur</h2><p>L’IA qui lit les notes de version. Elle n’a aucun outil ; si elle tombe, les mesures et les alertes continuent.</p></div><div>
+    <div class="f"><label for="bk">Fournisseur</label><select id="bk">${Object.entries(BRAINS).map(([k,b])=>`<option value="${k}" ${brain===k?'selected':''}>${b.label}</option>`).join('')}</select></div>
+    ${BRAINS[brain].url!==undefined?`<div class="f"><label for="url">Adresse de l’API</label><input id="url" type="url" spellcheck="false" value="${BRAINS[brain].url}" placeholder="https://exemple.net/v1"></div>`:''}
+    ${brain!=='none'?`<div class="f"><label for="mdl">Modèle</label><input id="mdl" spellcheck="false" value="${BRAINS[brain].model}" placeholder="nom-du-modèle"></div>`:''}
+    ${BRAINS[brain].key?`<div class="f"><label for="key">Clé d’API${brain==='local'?' (facultative)':''}</label><input id="key" type="password" autocomplete="off" placeholder="Saisir une nouvelle clé"><span class="note">Jamais réaffichée. À ressaisir si l’adresse change.</span></div>`:''}
+    <p class="note" style="margin:4px 0 12px">${BRAINS[brain].where}</p>
+    ${brain!=='none'?'<div class="btns"><button class="btn" data-do="test">Tester avec des notes piégées</button></div><p class="note" id="test" role="status" style="margin-top:8px"></p>':''}</div></div>
+  <div class="field"><div><h2>Message du matin</h2><p>Un seul ntfy, envoyé même quand il ne s’est rien passé.</p></div>
+    <div class="ntfy"><b><span data-name>Dozy</span> · 07:00</b>2 à régler. immich 4.0.0 attend ton OK. searxng revenu en arrière. 2 saines, 1 non testée, 2 sous surveillance.</div></div>
+  <div class="field"><div><h2>Retour automatique</h2><p>Seulement pour un service sans état qui ne démarre pas.</p></div><div>
+    <label class="opt"><input type="checkbox" checked><span>Revenir à l’ancienne image dans les 10 premières minutes</span></label></div></div></div>`;
+
+const BRAINS={
+  opencode:{label:'opencode',model:'opencode-go/deepseek-v4.1-flash',where:'Les notes de version partent chez le fournisseur du modèle.'},
+  groq:{label:'Groq',url:'https://api.groq.com/openai/v1',model:'openai/gpt-oss-120b',key:true,where:'Les notes de version partent chez Groq.'},
+  local:{label:'IA locale (LocalAI, llama.cpp…)',url:'http://localhost:8080/v1',model:'qwen3.5-4b',key:true,where:'Rien ne sort de ta machine.'},
+  custom:{label:'Autre API compatible OpenAI',url:'',model:'',key:true,where:'Les notes de version partent à l’adresse indiquée.'},
+  none:{label:'Aucun',model:'',where:'Pas de résumé : les notes brutes et les mesures seulement.'},
+};
+let brain='opencode';
+
+/* ---------- shell ---------- */
+const NAV=[['releve','La relève','home'],['historique','Mises à jour','list'],['services','Services','box'],['reglages','Réglages','gear']];
+let route=['releve'];
+function render(){
+  const [v,id]=route, view=document.getElementById('view');
+  view.innerHTML=(V[v]||V.releve)(id);
+  const cur=v==='detail'?'releve':v;
+  document.querySelector('nav.side').innerHTML=NAV.map(([k,l,i])=>`<button data-go="${k}" ${cur===k?'aria-current="page"':''}>${icon(i)}${l}${k==='releve'&&needs()?`<span class="count" aria-label="${needs()} à régler">${needs()}</span>`:''}</button>`).join('')+`<p class="foot">${S.length} services suivis</p>`;
+  document.querySelector('.tabbar').innerHTML=NAV.map(([k,l,i])=>`<button data-go="${k}" ${cur===k?'aria-current="page"':''}>${icon(i)}${k==='historique'?'Historique':l}</button>`).join('');
+  const name='Dozy';
+  document.querySelectorAll('[data-name]').forEach(e=>e.textContent=name); document.title=name;
+  const ap=view.querySelector('[data-do=apply]'); if(ap)ap.disabled=true,ap.style.opacity=.45;
+}
+function go(h){route=h.split('/');tab='all';render();scrollTo(0,0);try{history.replaceState(null,'','#'+h)}catch{}}
+let timer;
+function toast(t){const el=document.querySelector('.toast');el.textContent=t;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,3500)}
+function ask(title,text,ok,then){const d=document.getElementById('confirm');d.querySelector('h2').textContent=title;d.querySelector('p').textContent=text;d.querySelector('[value=ok]').textContent=ok;
+  d.querySelectorAll('button').forEach(b=>b.onclick=()=>{d.close();if(b.value==='ok')then()});d.showModal()}
+document.addEventListener('click',e=>{
+  const d=e.target.closest('[data-do]'),o=e.target.closest('[data-open]'),g=e.target.closest('[data-go]'),t=e.target.closest('[data-tab]');
+  if(g){go(g.dataset.go);return}
+  if(t){tab=t.dataset.tab;render();return}
+  if(d){e.preventDefault();const a=d.dataset.do, id=route[1];
+    if(a==='hold'){P.state='held';render();toast('immich reste en attente. Il sera rappelé chaque matin.')}
+    if(a==='apply')ask('Appliquer immich 4.0.0 ?','La base sera sauvegardée, puis migrée. La migration ne se défait pas avec l’image.','Appliquer la 4.0.0',()=>{P.state='watch';U.push({id:'immich',from:P.from,to:P.to,at:0,state:'watch',note:'Appliquée à ta demande.'});go('releve');toast('immich 4.0.0 appliquée. Verdict demain à 07:00.')});
+    if(a==='rollback')ask(`Revenir en arrière sur ${id} ?`,'L’ancienne image est rétablie et la nouvelle est bloquée.','Revenir en arrière',()=>{const u=U.find(x=>x.id===id);u.state='rolled';u.note='Retour demandé par toi.';render();toast('Ancienne image rétablie.')});
+    if(a==='retry')toast('Version libérée : elle sera reproposée au prochain passage.');
+    if(a==='test')document.getElementById('test').textContent='Simulé dans la maquette : ici s’affichent le JSON valide, la citation exacte et la durée.';
+    if(a==='notes')toast('Ouvrirait les notes de version sur GitHub.');
+    if(a==='retry-ai'){aiDown=false;document.getElementById('pick-state').value='busy';render()}
+    return}
+  if(o)go('detail/'+o.dataset.open);
+});
+document.addEventListener('change',e=>{
+  if(e.target.classList.contains('ck')){const ok=[...document.querySelectorAll('.ck')].every(c=>c.checked),b=document.querySelector('[data-do=apply]');b.disabled=!ok;b.style.opacity=ok?1:.45;document.getElementById('why').hidden=ok}
+  if(e.target.id==='bk'){brain=e.target.value;render();document.getElementById('bk').focus()}
+  if(e.target.id==='pick-state'){const v=e.target.value;calm=v==='calm';loading=v==='load';aiDown=v==='ai';go(aiDown?'detail/immich':'releve')}
+});
+document.getElementById('q').addEventListener('input',()=>{if(route[0]!=='services')route=['historique'];render()});
+const root=document.documentElement;
+root.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+document.getElementById('theme').onclick=()=>root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';
+go(location.hash.slice(1)||'releve');
+</script>
+</body>
+</html>

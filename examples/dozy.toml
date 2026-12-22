@@ -1,0 +1,21 @@
+# Only compose projects under this directory are watched.
+stacks_dir = "/srv/stacks"
+listen = "127.0.0.1:7430"
+digest_at = "07:30"
+language = "en"
+# public_url = "https://dozy.example.net"
+# auth_header = "Remote-User"
+# heartbeat_url = "https://monitor.example.net/api/push/…"
+
+# [ntfy]
+# url = "https://ntfy.example.net"
+# topic = "updates"
+# token_file = "/path/to/token"
+
+# [github]
+# token_env = "GITHUB_TOKEN"
+
+# [services."project/service"]
+# probe = "http://127.0.0.1:8080/health"
+# notes = "github:owner/repo"
+# ignore = false
