@@ -125,7 +125,7 @@ checkpoints = ["10s", "14s", "20s", "30s"]
 digest_at = "00:00"
 default_lane = "auto"
 backup_dir = "${join(root, "backups")}"
-backup_command = ["sh", "-c", "sleep 3; echo dump > ${join(root, "backups/db/stale_now.dump")}"]
+backup_command = ["sh", "-c", "sleep 3; test -f ${join(root, "dump-works")} && echo dump > ${join(root, "backups/db/stale_now.dump")}; exit 1"]
 
 [ntfy]
 url = "http://127.0.0.1:${ntfy.port}"
@@ -211,10 +211,16 @@ lane = "ask"
   await post(`/update/${stale.id}/apply`, { csrf: token_ });
   check("a refused apply says why on the page", (await page(`/update/${stale.id}`)).includes("pas de sauvegarde récente"));
   check("the page offers to back up first", (await page(`/update/${stale.id}`)).includes("Sauvegarder puis appliquer"));
+  check("nothing shown as applied before it is", !/Appliquée|Points de contrôle/.test(await page(`/update/${stale.id}`)));
+  await post(`/update/${stale.id}/backup`, { csrf: token_ });
+  await Bun.sleep(5000);
+  check("a backup that leaves no dump refuses the update", (await running("dozye2e", "stale")).image === old.stale && (await page(`/update/${stale.id}`)).includes("la sauvegarde a échoué"), latest("dozye2e/stale"));
+  writeFileSync(join(root, "dump-works"), "");
   await post(`/update/${stale.id}/backup`, { csrf: token_ });
   check("the page says the backup is running", (await page(`/update/${stale.id}`)).includes("Sauvegarde en cours"));
   await Bun.sleep(9000);
   check("backed up, then applied", (await running("dozye2e", "stale")).image === next.stale && latest("dozye2e/stale")?.status === "watching", latest("dozye2e/stale"));
+  check("the failure reported by the backup job is announced", messages.some((m) => m.title === "Dozy : sauvegarde incomplète"), messages.map((m) => m.title));
 
   const major = latest("dozye2e/major");
   check("approve from the page", (await post(`/update/${major.id}/apply`, { csrf: token_ })).status === 303);

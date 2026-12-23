@@ -40,7 +40,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
                 }
                 (facts(&u))
             }
-            @if u.status != "done" { (checkpoint_table(&app, &u, &offsets, &done)) }
+            @if u.status != "done" && u.applied() { (checkpoint_table(&app, &u, &offsets, &done)) }
             (proof(&u))
         }
     };
@@ -122,7 +122,7 @@ fn facts(u: &Update) -> Markup {
                         div { dt { "Image" } dd class="mono" { (&u.image_ref) } }
                         div { dt { "Avant" } dd class="mono" { (short(&u.from_image)) } }
                         div { dt { "Après" } dd class="mono" { (short(&u.to_image)) } }
-                        div { dt { "Appliquée" } dd { (when(u.applied_at)) } }
+                        @if u.applied() { div { dt { "Appliquée" } dd { (when(u.applied_at)) } } }
                         div { dt { "Vue par Dozy" } dd { (when(u.detected_at)) } }
                     }
                 }

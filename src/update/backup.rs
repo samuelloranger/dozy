@@ -2,7 +2,7 @@
 
 use super::apply::{apply, waiting};
 use super::backup_fresh;
-use crate::App;
+use crate::{App, notify};
 use anyhow::{Context, Result, bail};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -35,8 +35,15 @@ async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
     if !backup_fresh(app, &u.key) {
         let command = app.config.backup_command.as_deref().context("no backup_command configured")?;
         if let Err(e) = take_backup(command, Duration::from_secs(1800)).await {
-            app.store.set_error(id, "backup failed")?;
-            return Err(e);
+            // The job may cover many services: what counts is the dump of this one.
+            if !backup_fresh(app, &u.key) {
+                app.store.set_error(id, "backup failed")?;
+                return Err(e);
+            }
+            eprintln!("back up and apply {id}: {e:#}");
+            if let Err(e) = notify::backup_incomplete(app, &u).await {
+                eprintln!("notification failed: {e:#}");
+            }
         }
     }
     // Checks everything again, the age of the dump included.

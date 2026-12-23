@@ -59,6 +59,12 @@ impl Update {
         self.status == "pending" && matches!(self.reason.as_deref(), Some("found on request" | "maturing"))
     }
 
+    /// The new image ran under this service. Until then `applied_at` only says when it was found.
+    pub fn applied(&self) -> bool {
+        !matches!(self.status.as_str(), "pending" | "held" | "applying")
+            && !matches!(self.reason.as_deref(), Some("apply failed" | "interrupted"))
+    }
+
     /// Something that happened to a running service (as opposed to waiting, or a finished job).
     pub fn happened(&self) -> bool {
         !matches!(self.status.as_str(), "pending" | "held" | "done")

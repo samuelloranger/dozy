@@ -88,6 +88,16 @@ pub async fn failure(app: &App, u: &Update) -> Result<()> {
     send(app, "Dozy : une mise à jour a échoué", &message, 4, &format!("/update/{}", u.id)).await
 }
 
+/// The backup job reported an error, yet left a recent dump of the service being updated.
+pub async fn backup_incomplete(app: &App, u: &Update) -> Result<()> {
+    let message = format!(
+        "{} : sa sauvegarde est faite et la mise à jour suit, mais la tâche a signalé une erreur ailleurs. \
+         Le détail est dans le journal de Dozy.",
+        name(&u.key)
+    );
+    send(app, "Dozy : sauvegarde incomplète", &message, 4, &format!("/update/{}", u.id)).await
+}
+
 pub async fn deployed(app: &App, name: &str, outcome: &Result<String>) -> Result<()> {
     match outcome {
         Ok(state) if state == "no change" => {

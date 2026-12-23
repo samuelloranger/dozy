@@ -8,7 +8,8 @@ language = "en"
 # heartbeat_url = "https://monitor.example.net/api/push/…"
 
 # Where your backup job writes its dumps, and the command that runs it. With the command,
-# the page offers to back up first when a dump is too old.
+# the page offers to back up first when a dump is too old. Have the job give a dump its
+# final name only once complete: a recent file counts even if the command then fails.
 # backup_dir = "/srv/backups"
 # backup_max_age = "24h"
 # backup_command = ["/srv/backup.sh"]

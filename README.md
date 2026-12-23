@@ -10,6 +10,8 @@ summarizes what is new **before** applying, keeps the previous image in a stoppe
 and recreates the service. It waits for you on a major version, a breaking change, or missing backup.
 A stateless service that fails right away is rolled back. Compose files are never edited.
 With `backup_command` set, the page of an update whose dump is too old offers to back up first.
+What counts is a recent dump of that service, even when the command reports an error elsewhere, so a
+dump must only take its final name once it is complete.
 
 ```sh
 dozy update --dry-run    # what the next run would do
