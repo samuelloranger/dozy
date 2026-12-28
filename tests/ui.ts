@@ -53,7 +53,7 @@ const binDir = join(root, "bin");
 mkdirSync(stacks, { recursive: true });
 mkdirSync(binDir, { recursive: true });
 const dockerStub = join(binDir, "docker");
-await Bun.write(dockerStub, "#!/bin/sh\ncase \"$1\" in\n  ps|events) exit 0 ;;\n  *) echo \"unexpected docker command: $*\" >&2; exit 1 ;;\nesac\n");
+await Bun.write(dockerStub, "#!/bin/sh\ncase \"$1\" in\n  ps|events|stats) exit 0 ;;\n  *) echo \"unexpected docker command: $*\" >&2; exit 1 ;;\nesac\n");
 chmodSync(dockerStub, 0o755);
 const port = freePort();
 const base = `http://127.0.0.1:${port}`;
@@ -265,7 +265,7 @@ try {
     } catch {}
     if (!target) await sleep(150);
   }
-  if (!target) throw new Error("Chromium did not expose a page target");
+  if (!target) throw new Error(`Chromium did not expose a page target: ${await Bun.file(chromeLog).text()}`);
 
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise<void>((resolve, reject) => {
