@@ -183,14 +183,13 @@ fn listen_of(path: &std::path::Path) -> String {
 
 async fn self_update_cli(config_path: Option<&std::path::Path>, check_only: bool) -> Result<()> {
     let path = config_path_of(config_path);
-    let loaded = config::Config::load(&path).ok();
+    let loaded = app::load_config_only(&path).ok();
     if let Some(config) = &loaded {
         i18n::set_language(&config.language);
     }
-    let token = loaded
-        .as_ref()
-        .and_then(|c| c.github.token.read().ok().flatten())
-        .or_else(|| std::env::var("GITHUB_TOKEN").ok());
+    // Same resolution as the page: UI-rotated (encrypted) token, file,
+    // env file, command, DOZY_GITHUB_TOKEN / GITHUB_TOKEN.
+    let token = loaded.as_ref().and_then(|c| c.github.token.read().ok().flatten());
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(3)).build()?;
     if check_only {
         match self_update::check(&http, token.as_deref()).await? {

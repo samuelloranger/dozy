@@ -31,7 +31,7 @@
   let bumpDialog = $state(null);
   let formError = $state('');
   let formLoaded = false;
-  let form = $state({ lane: 'ask', probe: '', notes: '', min_age: '' });
+  let form = $state({ lane: 'ask', probe: '', notes: '', min_age: '', ignore: 'no', backup: '' });
   let requestId = 0;
 
   async function load() {
@@ -52,6 +52,8 @@
         form.probe = json.settings.probe;
         form.notes = json.settings.notes;
         form.min_age = json.settings.min_age;
+        form.ignore = json.settings.ignore ?? 'no';
+        form.backup = json.settings.backup ?? '';
         formLoaded = true;
       }
     } catch (e) {
@@ -130,6 +132,8 @@
         probe: form.probe,
         notes: form.notes,
         min_age: form.min_age,
+        ignore: form.ignore,
+        backup: form.backup,
       });
       setSaved(result?.note ?? '', pageBase);
     } catch (e) {
@@ -235,6 +239,18 @@
           <label for="min_age">{t('service.min_age_label')}</label>
           <input id="min_age" name="min_age" bind:value={form.min_age} spellcheck="false" autocomplete="off" />
           <span class="note">{t('service.min_age_hint')}</span>
+        </div>
+        <div class="f">
+          <label for="ignore">{t('service.ignore_label')}</label>
+          <select id="ignore" name="ignore" bind:value={form.ignore}>
+            <option value="no">{t('service.ignore_no')}</option>
+            <option value="yes">{t('service.ignore_yes')}</option>
+          </select>
+        </div>
+        <div class="f">
+          <label for="backup">{t('service.backup_label')}</label>
+          <input id="backup" name="backup" bind:value={form.backup} spellcheck="false" autocomplete="off" />
+          <span class="note">{t('service.backup_hint')}</span>
         </div>
         {#if formError}
           <p class="alert" role="alert">{formError}</p>

@@ -38,6 +38,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/service/{project}/{service}/settings", post(service::save_service))
         .route("/api/settings", get(settings::settings))
         .route("/api/settings/updates", post(settings::save_updates))
+        .route("/api/settings/general", post(settings::save_general))
         .route("/api/settings/brain", post(settings::save_brain))
         .route("/api/settings/test", post(settings::test_brain))
         .route("/api/settings/self-update/check", post(settings::self_update_check))

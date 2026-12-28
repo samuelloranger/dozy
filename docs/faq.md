@@ -61,8 +61,9 @@ summarizer can only hold updates back, never authorize them. See
 ## Where is state stored?
 
 In `data_dir` (`~/.local/share/dozy` by default): the update history, verdicts, push
-subscriptions, and VAPID keys. Settings changed in the web app land in `overrides.toml`
-next to `dozy.toml`; summarizer settings in `brain.toml`.
+subscriptions, and VAPID keys. Settings changed in the web app are stored in the same
+database; only bootstrap (listen address, data directory, proxy auth, backup command)
+stays in `dozy.toml`/`brain.toml`.
 
 ## How do I uninstall?
 

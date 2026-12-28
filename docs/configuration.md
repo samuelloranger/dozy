@@ -1,9 +1,48 @@
 # Configuration
 
-Dozy reads `dozy.toml` and `brain.toml` from `~/.config/dozy/` by default; set `DOZY_CONFIG`
-or pass `--config /path/to/dozy.toml` to use another location. Settings changed in the web
-app are stored in `overrides.toml`; summarizer settings live in `brain.toml`. The complete
-examples are `examples/dozy.toml` and `examples/brain.toml` in the repository.
+Almost everything is adjustable in the Settings page and stored in Dozy's database
+(`dozy.db` in the data directory). A fresh install needs no configuration file at all:
+Dozy starts on `127.0.0.1:7430`, watches nothing, and waits for you to set the stacks
+directory in Settings. Saving settings restarts Dozy.
+
+Only bootstrap stays in `dozy.toml` / `brain.toml` (read from `~/.config/dozy/` by
+default; set `DOZY_CONFIG` or pass `--config /path/to/dozy.toml`): the listen address,
+the data directory, the proxy `auth_header` and `proxy_secret` source, the
+`backup_command` Dozy may execute, and the `opencode` binary/credentials paths. The
+Settings page shows these read-only and can never change them.
+
+Existing installs are imported on first boot: every non-bootstrap value in
+`dozy.toml`, legacy `overrides.toml` and `brain.toml` becomes the initial database
+settings, then editable in the page. After import, the database wins over the files
+for those keys. The Settings page is split into tabs (Updates, Summarizer,
+Notifications, Webhooks, General, Dozy version, Advanced); `#brain`-style deep links
+still open the right tab.
+
+Environment overrides beat the database: `DOZY_<SETTING>` for every scalar setting
+(`DOZY_UPDATE_AT`, `DOZY_DEFAULT_LANE`, `DOZY_LANGUAGE`, `DOZY_STACKS_DIR`,
+`DOZY_CHECKPOINTS` comma-separated, `DOZY_SELF_UPDATE_CHECK`/`DOZY_AUTO_ROLLBACK`
+as booleans, `DOZY_NTFY_URL`, `DOZY_NTFY_TOPIC`, `DOZY_BRAIN_BACKEND`,
+`DOZY_BRAIN_MODEL`, `DOZY_BRAIN_BASE_URL`, `DOZY_BRAIN_TIMEOUT`,
+`DOZY_BRAIN_MAX_INPUT_CHARS`, and the bootstrap `DOZY_LISTEN`, `DOZY_DATA_DIR`,
+`DOZY_AUTH_HEADER`, `DOZY_PUBLIC_URL`, `DOZY_INTERVAL`, `DOZY_DIGEST_AT`,
+`DOZY_HEARTBEAT_URL`, `DOZY_MIN_AGE`, `DOZY_BACKUP_DIR`, `DOZY_BACKUP_MAX_AGE`).
+Secret values can come from `DOZY_NTFY_TOKEN`, `DOZY_GITHUB_TOKEN` (or legacy
+`GITHUB_TOKEN`), `DOZY_PROXY_SECRET` and `DOZY_BRAIN_API_KEY`. Anything the
+environment manages is badged "Managed by environment" in the page and its field is
+disabled; removing the variable hands control back to the database value. Collections
+(services, webhooks) and commands (`backup_command`, opencode paths) have no env
+form by design: they are structured data edited per item in the page.
+
+Secret values are never returned by the API or shown again. Tokens rotated in the
+page are encrypted at rest (AES-256-GCM, random nonce per secret) under
+`secrets/` in the data directory, with a private master key (`secrets/master.key`,
+mode 0600, generated on first use) — back that key up with the data directory, or
+rotated tokens become unreadable. Plaintext token files written by older versions
+are encrypted in place on first boot; token files you supply outside the data
+directory are left untouched. Disabling ntfy deletes its stored token. Webhook
+tokens are stored only as SHA-256 digests. `dozy self-update` resolves the GitHub
+token exactly like the page, UI-rotated token included. The complete examples are `examples/dozy.toml` and
+`examples/brain.toml` in the repository.
 
 ## Updates
 
@@ -49,7 +88,7 @@ The interface, notifications and digest, API errors, and the summarizer share on
 
 ## Summarizer (optional)
 
-Set `backend` in `brain.toml`:
+Set `backend` in Settings (or in `brain.toml` before first import):
 
 | Backend | Setup |
 | --- | --- |
@@ -101,7 +140,7 @@ rejected at startup, so typos fail loudly instead of being ignored.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `stacks_dir` | required | Only Compose projects under this directory are watched. |
+| `stacks_dir` | — | Only Compose projects under this directory are watched. |
 | `data_dir` | `~/.local/share/dozy` | Update history, verdicts, push subscriptions, VAPID keys. |
 | `listen` | `127.0.0.1:7430` | Web app address. Non-loopback requires `auth_header` + `proxy_secret`. |
 | `public_url` | — | Link put in notifications. |
@@ -161,4 +200,4 @@ Token values never sit in the TOML. A token source is one of:
 | `max_input_chars` | `60000` | Release-notes input cap. |
 | `opencode_bin` / `opencode_data_dir` | — | `opencode` backend only: binary and credentials directory. |
 
-A missing `brain.toml` means no summaries; measurements and alerts still run.
+A missing `brain.toml` means no summaries; measurements and alerts still run. Summarizer settings changed in the page are stored in the database like the rest.

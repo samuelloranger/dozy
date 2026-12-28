@@ -163,7 +163,7 @@
   "service.newer_major_alert": "Major version: read the notes first. A database doesn't change major version just by changing the tag.",
   "service.view_update": "View the update",
   "service.settings_heading": "Settings for this service",
-  "service.settings_note": "Saved in overrides.toml",
+  "service.settings_note": "Saved in the database",
   "service.lane_label": "When an image arrives",
   "service.probe_label": "HTTP probe",
   "service.probe_hint": "Address that must respond during the watch. Empty: none.",
@@ -194,5 +194,10 @@
   "services.sort_name": "Name",
   "services.sort_lane": "Lane",
   "services.sort_newer": "New version first",
-  "settings.nav.aria": "Settings sections"
+  "settings.nav.aria": "Settings sections",
+  "service.ignore_label": "Ignore this service",
+  "service.ignore_yes": "Yes, exclude it",
+  "service.ignore_no": "No",
+  "service.backup_label": "Backup dump prefix",
+  "service.backup_hint": "Under the backup directory. Declaring it makes the service stateful. Empty: stateless."
 }

@@ -2,12 +2,12 @@
 
 use super::queries::source_of;
 use super::security::refused;
-use super::settings::{Fields, field, saved, table};
+use super::settings::{Fields, field, save_config_change, saved, table};
 use super::shell::{Reply, error, reply};
 use crate::i18n::s;
 use crate::notify::{name, reason};
 use crate::policy::Lane;
-use crate::{App, config, docker, notes, update};
+use crate::{App, docker, notes, update};
 use axum::Json;
 use serde::Deserialize;
 use axum::extract::{Path, State};
@@ -50,6 +50,8 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
             "probe": settings.and_then(|s| s.probe.as_deref()).unwrap_or(""),
             "notes": source_of(&app, &known).unwrap_or_default(),
             "min_age": settings.and_then(|s| s.min_age.as_deref()).unwrap_or(""),
+            "ignore": if settings.is_some_and(|s| s.ignore) { "yes" } else { "no" },
+            "backup": settings.and_then(|s| s.backup.as_deref()).unwrap_or(""),
         },
         "logs": logs,
     });
@@ -116,15 +118,17 @@ pub(super) async fn save_service(
         ("lane", toml::Value::from(field(&form, "lane"))),
         ("probe", toml::Value::from(field(&form, "probe"))),
         ("notes", toml::Value::from(notes_setting)),
+        ("ignore", toml::Value::from(field(&form, "ignore") == "yes")),
+        ("backup", toml::Value::from(field(&form, "backup"))),
     ];
     if !field(&form, "min_age").is_empty() {
         values.push(("min_age", toml::Value::from(field(&form, "min_age"))));
     }
     let services = table(vec![(key.as_str(), toml::Value::Table(table(values)))]);
     let change = table(vec![("services", toml::Value::Table(services))]);
-    Ok(match config::save_overrides(&app.config_path, change) {
+    Ok(match save_config_change(&app, change) {
         Ok(()) => saved(&app, ""),
-        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}")),
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &e),
     })
 }
 
