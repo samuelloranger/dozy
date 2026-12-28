@@ -13,7 +13,7 @@ pub async fn release_notes(app: &App, repository: String, from: String, to: Stri
                 to_version: Some(to),
                 ..Default::default()
             };
-            let token = app.config.github.token.read()?;
+            let token = app.config().github.token.read()?;
             let configured = format!("github:{repository}");
             match notes::fetch(&app.http, token.as_deref(), Some(&configured), &update).await? {
                 Some(n) => println!("{} {}\n\n{}", n.kind, n.url, n.text),
@@ -34,7 +34,7 @@ pub fn status(app: &App) -> Result<()> {
 pub async fn test_brain(app: &App) -> Result<()> {
             let request = brain::Request { service: "example", from: "1.0.0", to: "2.0.0", notes: brain::TEST_NOTES };
             let started = std::time::Instant::now();
-            let a = brain::assess(&app.brain, &app.http, &app.store, &app.config.data_dir, &app.config.language, &request)
+            let a = brain::assess(&app.brain(), &app.http, &app.store, &app.config().data_dir, &app.config().language, &request)
                 .await?;
             println!("{}", fill(s().cli_answered, &[("seconds", format!("{:.1}", started.elapsed().as_secs_f64()))]));
             println!("{}", fill(s().cli_risk_summary, &[("risk", a.risk.clone()), ("summary", a.summary.clone()), ("quotes", format!("{:#?}", a.breaking))]));
@@ -43,7 +43,7 @@ pub async fn test_brain(app: &App) -> Result<()> {
 
 pub async fn digest(app: &App, send: bool) -> Result<()> {
             let updates = app.store.since(now() - 86400)?;
-            let (title, message, _) = notify::compose(&updates, app.brain.backend != Backend::None);
+            let (title, message, _) = notify::compose(&updates, app.brain().backend != Backend::None);
             println!("{title}\n{message}");
             if send {
                 notify::digest(app, now()).await?;

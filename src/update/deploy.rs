@@ -34,12 +34,13 @@ pub async fn deploy(app: &App, name: &str) -> Result<String> {
 }
 
 async fn deploy_inner(app: &App, name: &str) -> Result<String> {
-    let hook = app.config.webhooks.iter().find(|w| w.name == name).ok_or_else(|| anyhow!("{}", s().err_unknown_webhook))?;
-    let held = lock(&app.config.data_dir).await?;
+    let config = app.config();
+    let hook = config.webhooks.iter().find(|w| w.name == name).ok_or_else(|| anyhow!("{}", s().err_unknown_webhook))?;
+    let held = lock(&config.data_dir).await?;
     if stopping(app) {
         bail!("shutting down");
     }
-    if app.config.stacks_dir.as_os_str().is_empty() {
+    if config.stacks_dir.as_os_str().is_empty() {
         bail!("the stacks directory is not set");
     }
     let before = containers(app).await?;
@@ -49,7 +50,7 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
         .map(Project::from)
         .unwrap_or_else(|| Project {
             name: hook.project.clone(),
-            working_dir: app.config.stacks_dir.join(&hook.project).display().to_string(),
+            working_dir: config.stacks_dir.join(&hook.project).display().to_string(),
             config_files: Vec::new(),
         });
     let services: Vec<&str> = hook.services.iter().map(String::as_str).collect();

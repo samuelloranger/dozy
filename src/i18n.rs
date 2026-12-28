@@ -1,6 +1,6 @@
 //! Backend strings: notifications, the daily digest, API errors and the offline page.
-//! One process serves one owner and changing the language restarts it (see the settings
-//! page), so the current language is process-wide, set once when the app loads.
+//! One process serves one owner, so the current language is process-wide: set when the
+//! app loads, and again when the settings page saves.
 //! Internal codes ("shutting down", "no fresh backup", ...) stay stable in the store;
 //! only what a person reads goes through this table.
 

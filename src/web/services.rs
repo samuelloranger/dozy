@@ -15,11 +15,11 @@ pub(super) async fn services(State(app): State<Arc<App>>) -> Reply {
     // only a running container carries. Docker being unreachable must not
     // break the list: fall back to the configured lane, like the detail page
     // does for a service that is not running.
-    let running = docker::containers(&app.config.stacks_dir).await.unwrap_or_default();
+    let running = docker::containers(&app.config().stacks_dir).await.unwrap_or_default();
     let mut services = Vec::new();
     for s in app.store.known()? {
         let verified = app.store.source(&s.key)?;
-        let proof = if app.config.services.get(&s.key).is_some_and(|c| c.probe.is_some()) {
+        let proof = if app.config().services.get(&s.key).is_some_and(|c| c.probe.is_some()) {
             Some("probe")
         } else {
             (!s.health.is_empty()).then_some("healthcheck")
@@ -35,11 +35,11 @@ pub(super) async fn services(State(app): State<Arc<App>>) -> Reply {
                     .find(|c| c.key() == s.key)
                     .map(|c| update::lane(&app, c))
                     .unwrap_or_else(|| {
-                        app.config
+                        app.config()
                             .services
                             .get(&s.key)
                             .and_then(|c| c.lane)
-                            .unwrap_or(app.config.default_lane)
+                            .unwrap_or(app.config().default_lane)
                     }),
             ),
             "newer": newer.iter().find(|t| t.key == s.key).map(|t| &t.latest),

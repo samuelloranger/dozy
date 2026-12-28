@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { apiGet, apiPost, app, setSaved, setTitle } from '../lib/state.svelte.js';
+  import { apiGet, apiPost, app, setSaved, setTitle, toast } from '../lib/state.svelte.js';
   import * as pushClient from '../lib/push.js';
   import { when, word } from '../lib/format.js';
   import { localeTag, setLocale, t } from '../lib/i18n.svelte.js';
@@ -74,6 +74,33 @@
   let loading = $state(true);
   let requestId = 0;
   let formsLoaded = false;
+  // Saved forms still waiting for the server's version of their values.
+  const refill = new Set();
+
+  // Three forms share one endpoint; each sends only what it shows.
+  const generalForms = {
+    general: ['stacks_dir', 'public_url', 'interval', 'checkpoints', 'heartbeat_url', 'backup_dir', 'backup_max_age', 'github_token'],
+    ntfy: ['ntfy_url', 'ntfy_topic', 'ntfy_token'],
+    webhooks: ['webhook_name', 'webhook_project', 'webhook_services', 'webhook_token', 'webhook_remove'],
+  };
+  const blank = { ntfy_token: '', github_token: '', webhook_name: '', webhook_project: '', webhook_services: '', webhook_token: '', webhook_remove: 'no' };
+
+  function fillForm(name, json) {
+    if (name === 'updates') {
+      Object.assign(updates, json.updates, { language: json.updates.language ?? 'en', self_update_check: json.updates.self_update_check ?? 'no' });
+    } else if (name === 'brain') {
+      const { backend, base_url, model, timeout = '', max_input_chars = '' } = json.brain;
+      Object.assign(brain, { backend, base_url, model, timeout, max_input_chars, key: '' });
+    } else {
+      for (const key of generalForms[name]) general[key] = key in blank ? blank[key] : (json.general?.[key] ?? '');
+    }
+  }
+
+  async function applied(form, note) {
+    toast(note || t('common.saved.title'));
+    refill.add(form);
+    await load();
+  }
 
   let updates = $state({
     update_at: '',
@@ -209,30 +236,10 @@
       if (current !== requestId) return;
       data = json;
       error = '';
-      if (!formsLoaded) {
-        updates.update_at = json.updates.update_at;
-        updates.default_lane = json.updates.default_lane;
-        updates.min_age = json.updates.min_age;
-        updates.auto_rollback = json.updates.auto_rollback;
-        updates.digest_at = json.updates.digest_at;
-        updates.language = json.updates.language ?? 'en';
-        updates.self_update_check = json.updates.self_update_check ?? 'no';
-        brain.backend = json.brain.backend;
-        brain.base_url = json.brain.base_url;
-        brain.model = json.brain.model;
-        brain.key = '';
-        brain.timeout = json.brain.timeout ?? '';
-        brain.max_input_chars = json.brain.max_input_chars ?? '';
-        Object.assign(general, json.general ?? {});
-        general.ntfy_token = '';
-        general.github_token = '';
-        general.webhook_name = '';
-        general.webhook_project = '';
-        general.webhook_services = '';
-        general.webhook_token = '';
-        general.webhook_remove = 'no';
-        formsLoaded = true;
-      }
+      const fill = formsLoaded ? [...refill] : ['updates', 'brain', ...Object.keys(generalForms)];
+      refill.clear();
+      for (const name of fill) fillForm(name, json);
+      formsLoaded = true;
       if (!pushLoaded) {
         pushLoaded = true;
         loadPush();
@@ -254,14 +261,10 @@
     setTitle(t('app.nav.settings'));
   });
 
-  // The language select previews live via setLocale; only a successful save
-  // makes that preview the server's language.
-  let languageSaved = false;
-
+  // The language select previews live via setLocale: leaving restores what the
+  // server has, which after a save is the previewed one.
   onDestroy(() => {
-    // Leaving without saving the previewed language (including via another
-    // form's SavedView, which also sets app.saved) restores the server's.
-    if (!languageSaved && app.shell.language) setLocale(app.shell.language);
+    if (app.shell.language) setLocale(app.shell.language);
   });
 
   async function saveUpdates(event) {
@@ -279,21 +282,13 @@
         language: updates.language,
         self_update_check: updates.self_update_check,
       });
-      languageSaved = true;
-      setSaved(result?.note ?? '', `/settings#${activeTab}`);
+      await applied('updates', result?.note);
     } catch (e) {
       updatesError = e instanceof Error ? e.message : String(e);
     } finally {
       savingUpdates = false;
     }
   }
-
-  // Three forms share one endpoint; each sends only what it shows.
-  const generalForms = {
-    general: ['stacks_dir', 'public_url', 'interval', 'checkpoints', 'heartbeat_url', 'backup_dir', 'backup_max_age', 'github_token'],
-    ntfy: ['ntfy_url', 'ntfy_topic', 'ntfy_token'],
-    webhooks: ['webhook_name', 'webhook_project', 'webhook_services', 'webhook_token', 'webhook_remove'],
-  };
 
   async function saveGeneral(event, form) {
     event.preventDefault();
@@ -303,7 +298,7 @@
     try {
       const fields = Object.fromEntries(generalForms[form].map((key) => [key, general[key]]));
       const result = await apiPost('/api/settings/general', fields);
-      setSaved(result?.note ?? '', `/settings#${activeTab}`);
+      await applied(form, result?.note);
     } catch (e) {
       generalError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -325,7 +320,7 @@
         timeout: brain.timeout,
         max_input_chars: brain.max_input_chars,
       });
-      setSaved(result?.note ?? '', `/settings#${activeTab}`);
+      await applied('brain', result?.note);
     } catch (e) {
       brainError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -386,7 +381,6 @@
   <ErrorBox message={error} retry={load} />
 {:else}
   <h1>{t('app.nav.settings')}</h1>
-  <p class="lede">{t('settings.lede')}</p>
   {#if error}
     <p class="alert" role="alert">{error}</p>
   {/if}
@@ -412,7 +406,6 @@
     <section class="card" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates">
       <header>
         <h2>{t('app.nav.updates')}</h2>
-        <span>{t('settings.restartNote')}</span>
       </header>
       <form onsubmit={saveUpdates}>
         <div class="f">
@@ -487,7 +480,6 @@
     <section class="card" role="tabpanel" id="panel-brain" aria-labelledby="tab-brain">
       <header>
         <h2>{t('settings.brain.title')}</h2>
-        <span>{t('settings.restartNote')}</span>
       </header>
       <form onsubmit={saveBrain}>
         <div class="f">
@@ -711,7 +703,6 @@
     <section class="card" role="tabpanel" id="panel-notifications-ntfy" aria-labelledby="tab-notifications">
       <header>
         <h2>{t('settings.general.ntfy')}</h2>
-        <span>{t('settings.restartNote')}</span>
       </header>
       <form onsubmit={(event) => saveGeneral(event, 'ntfy')}>
         <div class="f">
@@ -746,7 +737,6 @@
     <section class="card" role="tabpanel" id="panel-webhooks" aria-labelledby="tab-webhooks">
       <header>
         <h2>{t('settings.general.webhooks')}</h2>
-        <span>{t('settings.restartNote')}</span>
       </header>
       <form onsubmit={(event) => saveGeneral(event, 'webhooks')}>
         {#if data.general?.webhooks?.length}
@@ -794,7 +784,6 @@
     <section class="card" role="tabpanel" id="panel-general" aria-labelledby="tab-general">
       <header>
         <h2>{t('settings.tabs.general')}</h2>
-        <span>{t('settings.restartNote')}</span>
       </header>
       <form onsubmit={(event) => saveGeneral(event, 'general')}>
         <div class="f">
@@ -860,7 +849,6 @@
     <section class="card" role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced">
       <header>
         <h2>{t('settings.tabs.advanced')}</h2>
-        <span>{t('settings.restartNote')}</span>
       </header>
       <h3 class="more">{t('settings.general.bootstrap')}</h3>
       <dl class="kv">

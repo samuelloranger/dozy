@@ -90,7 +90,7 @@ fn versioned_bytes(path: &str, content: &[u8]) -> String {
 }
 
 pub(super) async fn manifest(State(app): State<Arc<App>>) -> Response {
-    let manifest = manifest_json(&app.config.language);
+    let manifest = manifest_json(&app.config().language);
     ([(header::CONTENT_TYPE, "application/manifest+json; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], manifest)
         .into_response()
 }
@@ -131,7 +131,7 @@ fn manifest_json(language: &str) -> String {
 
 /// The only document: it names the current script and style, so it is never kept.
 pub(super) async fn index(State(app): State<Arc<App>>) -> Response {
-    let page = document(&app.config.language);
+    let page = document(&app.config().language);
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], page)
         .into_response()
 }

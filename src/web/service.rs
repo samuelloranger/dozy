@@ -21,13 +21,14 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
     let Some(known) = app.store.known()?.into_iter().find(|k| k.key == key) else {
         return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
     };
-    let running = docker::containers(&app.config.stacks_dir).await?.into_iter().find(|c| c.key() == key);
+    let running = docker::containers(&app.config().stacks_dir).await?.into_iter().find(|c| c.key() == key);
     let logs = match &running {
         Some(c) => docker::logs(&c.id, 200).await.unwrap_or_else(|e| format!("{e:#}")),
         None => String::new(),
     };
-    let settings = app.config.services.get(&key);
-    let lane = running.as_ref().map(|c| update::lane(&app, c)).unwrap_or(app.config.default_lane);
+    let config = app.config();
+    let settings = config.services.get(&key);
+    let lane = running.as_ref().map(|c| update::lane(&app, c)).unwrap_or(config.default_lane);
     let pending = app.store.pending_for(&key)?;
     let newer = app.store.new_tags(false)?.into_iter().find(|t| t.key == key);
     let data = json!({
@@ -126,6 +127,7 @@ pub(super) async fn save_service(
     }
     let services = table(vec![(key.as_str(), toml::Value::Table(table(values)))]);
     let change = table(vec![("services", toml::Value::Table(services))]);
+    let _saving = app.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     Ok(match save_config_change(&app, change) {
         Ok(()) => saved(&app, ""),
         Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &e),

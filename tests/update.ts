@@ -327,11 +327,9 @@ lane = "ask"
   const saving = await csrf();
   check("a bad setting is refused", (await post("/api/settings/updates", saving, { update_at: "25:99", digest_at: "07:00", default_lane: "auto", min_age: "0s", auto_rollback: "yes" })).status === 422);
   check("a setting is saved", (await post("/api/settings/updates", saving, { update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "3d", auto_rollback: "yes" })).status === 200);
-  const exited = await Promise.race([server!.exited.then(() => true), Bun.sleep(30_000).then(() => false)]);
-  check("Dozy stops cleanly to apply it", exited);
-  start();
-  await Bun.sleep(4000);
-  check("the new setting is in force", (await read("/api/settings")).updates.min_age === "3d");
+  check("the new setting is in force at once", (await read("/api/settings")).updates.min_age === "3d");
+  await Bun.sleep(2000);
+  check("without Dozy restarting", server!.exitCode === null);
   check("the registry was asked, not pulled around", !(await allLogs()).includes("asking the registry failed"));
   if (failures) console.log(await allLogs());
 } catch (error) {

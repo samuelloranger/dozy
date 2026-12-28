@@ -57,7 +57,7 @@ pub async fn apply(app: &App, id: i64) -> Result<()> {
 }
 
 async fn apply_inner(app: &App, id: i64) -> Result<()> {
-    let _lock = lock(&app.config.data_dir).await?;
+    let _lock = lock(&app.config().data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
     if docker::image(&u.to_image).await.is_err() {

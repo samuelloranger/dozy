@@ -12,8 +12,8 @@ fn stop_requested(previous: bool, events: &[Event], container_id: &str) -> bool 
 }
 
 pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event], now: i64) -> Result<()> {
-    let checkpoints = app.config.checkpoint_seconds()?;
-    let grace = crate::config::duration(&app.config.interval)?.as_secs() as i64 * 2 + 60;
+    let checkpoints = app.config().checkpoint_seconds()?;
+    let grace = crate::config::duration(&app.config().interval)?.as_secs() as i64 * 2 + 60;
 
     if let Some(c) = c {
         u.stop_requested = stop_requested(u.stop_requested, events, &c.id);
@@ -37,7 +37,7 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
 
 /// Asks the service's HTTP probe, when it has one.
 async fn probe(app: &App, u: &mut Update, c: Option<&Container>, first_checkpoint: i64, now: i64) {
-    if let (Some(c), Some(url)) = (c, app.config.services.get(&u.key).and_then(|s| s.probe.as_ref()))
+    if let (Some(c), Some(url)) = (c, app.config().services.get(&u.key).and_then(|s| s.probe.as_ref()))
         && c.state == "running"
     {
         let answered = app
@@ -97,7 +97,7 @@ async fn fail(app: &App, mut u: Update, c: Option<&Container>, reason: &str, che
         // Only what Dozy applied itself can be undone, and only when no data is at stake.
         if u.origin == "dozy"
             && policy::may_roll_back(
-                app.config.auto_rollback,
+                app.config().auto_rollback,
                 update::stateful(app, &u.key),
                 now - u.applied_at,
                 checkpoints[0],

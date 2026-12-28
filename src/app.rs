@@ -6,10 +6,12 @@ use anyhow::{Context, Result, anyhow};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, PoisonError, RwLock};
 
 pub struct App {
-    pub config: Config,
-    pub brain: Brain,
+    /// Swapped whole when the settings page saves: read through `config()` and `brain()`.
+    config: RwLock<Arc<Config>>,
+    brain: RwLock<Arc<Brain>>,
     pub store: Store,
     pub http: reqwest::Client,
     /// Where dozy.toml is, so that the settings page can write next to it.
@@ -30,10 +32,46 @@ pub struct App {
     pub backup_run: tokio::sync::Mutex<()>,
     /// Set when the process is asked to stop: nothing new starts.
     pub stopping: AtomicBool,
-    /// Signalled by the settings page: stop cleanly and let the service manager start again.
-    pub reload: tokio::sync::Notify,
+    /// One settings save at a time: each reads what is stored, changes it and puts it back.
+    pub saving: std::sync::Mutex<()>,
+    /// Signalled after a save, so that the observer looks again without waiting its interval out.
+    pub changed: tokio::sync::Notify,
+    /// Signalled once a new binary is installed: stop cleanly and let the service manager start it.
+    pub restart: tokio::sync::Notify,
     /// VAPID keys for Web Push, stable across restarts.
     pub vapid: crate::push::Vapid,
+}
+
+impl App {
+    pub fn config(&self) -> Arc<Config> {
+        self.config.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn brain(&self) -> Arc<Brain> {
+        self.brain.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Applies what the settings page saved. On error the running configuration stays.
+    pub fn reload(&self) -> Result<()> {
+        let overlay = |key: &str| -> Result<toml::Table> {
+            self.store.setting(key)?.map_or_else(|| Ok(toml::Table::new()), |text| crate::config::parse_overlay(&text))
+        };
+        let current = self.config();
+        let mut config = Config::apply_overlay(&self.config_path, &overlay("config_overlay")?)?;
+        // Fixed for the life of the process: the socket, the database and the proxy
+        // check were set up with these, so an edit to the file waits for a restart.
+        config.listen = current.listen.clone();
+        config.data_dir = current.data_dir.clone();
+        config.auth_header = current.auth_header.clone();
+        config.proxy_secret = current.proxy_secret.clone();
+        let brain = Brain::apply_overlay(&self.config_path.with_file_name("brain.toml"), &overlay("brain_overlay")?)?;
+        crate::i18n::set_language(&config.language);
+        *self.config.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(config);
+        *self.brain.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(brain);
+        self.changed.notify_one();
+        self.store.changed();
+        Ok(())
+    }
 }
 
 pub fn now() -> i64 {
@@ -113,8 +151,8 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         None => None,
     };
     Ok(App {
-        config,
-        brain,
+        config: RwLock::new(Arc::new(config)),
+        brain: RwLock::new(Arc::new(brain)),
         store,
         http,
         config_path: path,
@@ -126,7 +164,9 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         backing_up: Default::default(),
         backup_run: Default::default(),
         stopping: AtomicBool::new(false),
-        reload: Default::default(),
+        saving: Default::default(),
+        changed: Default::default(),
+        restart: Default::default(),
         vapid,
     })
 }

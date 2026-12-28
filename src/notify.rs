@@ -56,12 +56,12 @@ pub fn reason(code: &str) -> &str {
 }
 
 async fn send_ntfy(app: &App, title: &str, message: &str, priority: u8, path: &str) -> Result<()> {
-    let Some(ntfy) = &app.config.ntfy else {
+    let Some(ntfy) = &app.config().ntfy else {
         return Ok(());
     };
     let mut body = json!({"topic": ntfy.topic, "title": title, "message": message, "priority": priority,
         "tags": ["owl"]});
-    if let Some(url) = &app.config.public_url {
+    if let Some(url) = &app.config().public_url {
         body["click"] = json!(format!("{}{path}", url.trim_end_matches('/')));
     }
     let mut request = app.http.post(&ntfy.url).timeout(std::time::Duration::from_secs(15)).json(&body);
@@ -94,7 +94,7 @@ async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -
     let mut channels = 0;
     let mut delivered = 0;
     let mut problems = Vec::new();
-    if app.config.ntfy.is_some() {
+    if app.config().ntfy.is_some() {
         channels += 1;
         match send_ntfy(app, title, message, priority, path).await {
             Ok(()) => delivered += 1,
@@ -239,7 +239,7 @@ pub async fn digest(app: &App, now: i64) -> Result<()> {
             updates.push(old);
         }
     }
-    let (title, mut message, mut priority) = compose(&updates, app.brain.backend != Backend::None);
+    let (title, mut message, mut priority) = compose(&updates, app.brain().backend != Backend::None);
     let tags = app.store.new_tags(true)?;
     if !tags.is_empty() {
         let list: Vec<String> =

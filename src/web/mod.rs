@@ -78,7 +78,7 @@ pub fn router(app: Arc<App>) -> Router {
 }
 
 pub async fn serve(app: Arc<App>) -> Result<()> {
-    let address = app.config.listen.clone();
+    let address = app.config().listen.clone();
     let mut warned = false;
     // The address can belong to a bridge that only exists once Docker is up.
     let listener = loop {

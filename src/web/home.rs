@@ -53,7 +53,7 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
             "failed": count("failed") + count("rolled_back"),
             "rolled_back": count("rolled_back"),
         },
-        "night": night(&updates, &app.config.checkpoint_seconds()?, at),
+        "night": night(&updates, &app.config().checkpoint_seconds()?, at),
         "blind": { "total": blind.len(), "first": blind.iter().take(6).map(blind_service).collect::<Vec<Value>>() },
         "verdicts": verdicts.iter().map(|u| row(u)).collect::<Vec<_>>(),
     });
