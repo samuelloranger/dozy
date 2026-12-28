@@ -1,6 +1,7 @@
 //! opencode as a text-only model: every tool denied, and checked once per version.
 
 use crate::config::Brain;
+use crate::i18n::{fill, s};
 use crate::store::Store;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -63,7 +64,7 @@ impl Opencode {
                     let _ = Command::new("kill").args(["-KILL", "--", &format!("-{group}")]).status().await;
                 }
                 let _ = tokio::fs::remove_dir_all(&box_dir).await;
-                bail!("opencode did not answer in time");
+                bail!("{}", s().err_opencode_timeout);
             }
         };
         let _ = tokio::fs::remove_dir_all(&box_dir).await;
@@ -74,7 +75,7 @@ impl Opencode {
             .filter_map(|e| e["part"]["text"].as_str().map(String::from))
             .collect();
         if text.is_empty() {
-            bail!("opencode returned no text (exit {:?})", output.status.code());
+            bail!("{}", fill(s().err_opencode_no_text, &[("code", format!("{:?}", output.status.code()))]));
         }
         Ok(text)
     }
@@ -106,7 +107,7 @@ impl Opencode {
         }
         let offered = self.offered_tools().await?;
         if !offered.is_empty() {
-            return Err(anyhow!("opencode offers tools ({}): summarizer disabled", offered.join(", ")));
+            return Err(anyhow!("{}", fill(s().err_opencode_tools, &[("tools", offered.join(", "))])));
         }
         store.set_meta("opencode_verified", &version)
     }
@@ -146,7 +147,7 @@ impl Opencode {
         result.context("tool self-test")?;
         let seen = seen.lock().map_err(|_| anyhow!("self-test state"))?;
         if seen.0 == 0 {
-            bail!("tool self-test: opencode never reached the check provider");
+            bail!("{}", s().err_opencode_self_test);
         }
         Ok(seen.1.clone())
     }

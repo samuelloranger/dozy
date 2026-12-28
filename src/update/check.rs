@@ -4,6 +4,7 @@ use super::apply::apply;
 use super::rules::{candidate, lane};
 use super::{containers, stopping};
 use crate::docker::{self, Container, Image, Project};
+use crate::i18n::{fill, s};
 use crate::policy::{self, Lane};
 use crate::store::{NewTag, Update};
 use crate::version::Version;
@@ -23,7 +24,7 @@ pub enum Mode {
 
 /// Look for new images, on every service or on one.
 pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String>> {
-    let _running = app.running.try_lock().map_err(|_| anyhow!("a check is already running"))?;
+    let _running = app.running.try_lock().map_err(|_| anyhow!("{}", s().err_check_running))?;
     if mode != Mode::DryRun
         && let Err(e) = crate::sources::revalidate(app, only, true).await
     {
@@ -33,7 +34,7 @@ pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String
     if let Some(key) = only
         && !containers.contains_key(key)
     {
-        bail!("no service {key}");
+        bail!("{}", fill(s().err_no_service, &[("key", key.to_string())]));
     }
     let deployed: HashSet<String> = app
         .config
@@ -105,11 +106,11 @@ async fn catch_up(
             continue;
         }
         if mode != Mode::Apply {
-            report.push(format!("{}: a newer image waits for its webhook", hook.name));
+            report.push(fill(s().err_webhook_waits, &[("name", hook.name.clone())]));
             continue;
         }
         let outcome = super::deploy(app, &hook.name).await;
-        report.push(format!("{}: missed webhook caught up, {outcome:?}", hook.name));
+        report.push(fill(s().err_webhook_caught_up, &[("name", hook.name.clone()), ("outcome", format!("{outcome:?}"))]));
         if let Err(e) = notify::deployed(app, &hook.name, &outcome).await {
             eprintln!("notification failed: {e:#}");
         }
@@ -121,7 +122,7 @@ async fn missed(app: &App, c: &Container) -> Result<bool> {
     if c.image_ref.contains('@') || c.image_ref.starts_with("sha256:") {
         return Ok(false);
     }
-    let old = docker::image(&c.image_id).await.context("running image")?;
+    let old = docker::image(&c.image_id).await.context(s().err_running_image)?;
     if old.digests.is_empty() {
         return Ok(false); // built on this machine
     }
@@ -203,7 +204,7 @@ async fn check(
         // Someone edited the compose file and has not applied it: not ours to do.
         return Ok(Some(format!("{key}: compose file changed, left alone")));
     }
-    let old = docker::image(&c.image_id).await.context("running image")?;
+    let old = docker::image(&c.image_id).await.context(s().err_running_image)?;
     let Some((new, by_digest)) = newer_image(app, c, &old).await? else { return Ok(None) };
     if app.store.is_refused(&key, &new.id)? {
         return Ok(None);

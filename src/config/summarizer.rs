@@ -1,6 +1,7 @@
 //! `brain.toml`.
 
 use super::duration;
+use crate::i18n::s;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -56,10 +57,10 @@ impl Brain {
             Err(e) => return Err(e.into()),
         };
         if brain.backend != Backend::None && brain.model.is_empty() {
-            bail!("brain.toml: `model` is required");
+            bail!("{}", s().err_model_required);
         }
         if brain.backend == Backend::Openai && brain.base_url.is_none() {
-            bail!("brain.toml: `base_url` is required for the openai backend");
+            bail!("{}", s().err_base_url_required);
         }
         duration(&brain.timeout)?;
         Ok(brain)

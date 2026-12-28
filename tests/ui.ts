@@ -339,6 +339,32 @@ try {
   await view("missing update", "/update/999", ["Impossible de charger cette page", "Mise à jour inconnue."]);
   await view("settings", "/settings", ["Réglages", "Mises à jour", "Résumeur", "Notifications", "Enregistrer", "dozy.toml"]);
 
+  // Picking a language previews it at once; a refused save must leave the server's language alone.
+  await open("/settings");
+  await waitFor("language select", "!!document.querySelector('#language')");
+  await evaluate(`(() => { const select = document.querySelector('#language'); select.value = 'en'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const settingsCsrf: any = await (await fetch(`${base}/api/home`)).json();
+  // A live event reloads the page's data: the preview must outlast it.
+  await fetch(`${base}/api/service/demo/nginx/check`, { method: "POST", headers: { "x-dozy-csrf": settingsCsrf.shell.csrf } });
+  await sleep(1500);
+  const previewed = await evaluate("document.querySelector('main h1')?.textContent");
+  check("picking a language previews it, through a live refresh", previewed === "Settings", previewed);
+  await evaluate(`document.querySelector('nav.side a[href="/"]').click()`);
+  await sleep(300);
+  const left = await evaluate("document.querySelector('nav.side a')?.textContent");
+  check("leaving without saving drops the preview", String(left).includes("La relève"), left);
+  const refusedSave = await fetch(`${base}/api/settings/updates`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-dozy-csrf": settingsCsrf.shell.csrf },
+    body: JSON.stringify({ update_at: "", digest_at: "07:30", default_lane: "ask", min_age: "banana", auto_rollback: "no", language: "en" }),
+  });
+  const afterRefused: any = await (await fetch(`${base}/api/update/999`)).json();
+  check(
+    "a refused save keeps the server language",
+    refusedSave.status === 422 && afterRefused.error === "Mise à jour inconnue.",
+    { status: refusedSave.status, afterRefused },
+  );
+
   // PWA: manifest, service worker, icons and the document that links them.
   const manifestResponse = await fetch(`${base}/manifest.webmanifest`);
   const manifest: any = await manifestResponse.json();

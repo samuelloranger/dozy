@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
   import { when, word } from '../lib/format.js';
+  import { t } from '../lib/i18n.svelte.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Link from '../lib/Link.svelte';
   import Loading from '../lib/Loading.svelte';
@@ -38,7 +39,7 @@
   });
 
   onMount(() => {
-    setTitle('Services');
+    setTitle(t('services.title'));
   });
 
   function syncQuery() {
@@ -75,8 +76,8 @@
 {:else if !data}
   <ErrorBox message={error} retry={load} />
 {:else}
-  <h1>Services</h1>
-  <p class="lede">Ce que Dozy voit, et ce qui lui manque pour juger.</p>
+  <h1>{t('services.title')}</h1>
+  <p class="lede">{t('services.lede')}</p>
   {#if error}
     <p class="alert" role="alert">{error}</p>
   {/if}
@@ -86,33 +87,33 @@
       type="search"
       value={q}
       oninput={onSearch}
-      placeholder="Chercher un service…"
-      aria-label="Chercher un service"
+      placeholder={t('services.search_placeholder')}
+      aria-label={t('services.search_label')}
     />
-    <button class="btn" type="submit">Chercher</button>
+    <button class="btn" type="submit">{t('services.search_button')}</button>
   </form>
 
-  <nav class="tabs" aria-label="Filtres">
+  <nav class="tabs" aria-label={t('services.filters_label')}>
     <button type="button" aria-current={tab === 'all' ? 'page' : undefined} onclick={() => setTab('all')}>
-      Tous ({services.length})
+      {t('services.tab_all', { count: services.length })}
     </button>
     <button type="button" aria-current={tab === 'blind' ? 'page' : undefined} onclick={() => setTab('blind')}>
-      Angles morts ({blindCount})
+      {t('services.tab_blind', { count: blindCount })}
     </button>
     <button type="button" aria-current={tab === 'newer' ? 'page' : undefined} onclick={() => setTab('newer')}>
-      Nouvelles versions ({newerCount})
+      {t('services.tab_newer', { count: newerCount })}
     </button>
   </nav>
 
   {#if shown.length === 0}
     <div class="empty">
-      <b>Aucun service ici</b>
-      Aucun service ne correspond à ce filtre.
+      <b>{t('services.empty_title')}</b>
+      {t('services.empty_text')}
     </div>
   {:else}
     <table>
       <thead>
-        <tr><th>Service</th><th>État</th><th>Preuve de santé</th><th>Source des notes</th></tr>
+        <tr><th>{t('services.col_service')}</th><th>{t('services.col_state')}</th><th>{t('services.col_proof')}</th><th>{t('services.col_notes')}</th></tr>
       </thead>
       <tbody>
         {#each shown as s (s.key)}
@@ -121,33 +122,33 @@
               <b><Link href={`/service/${s.key}`}>{s.name}</Link></b>
               <span class="sub mono">{s.image_ref}</span>
               {#if s.newer}
-                <span class="pill warn">{s.newer} disponible</span>
+                <span class="pill warn">{t('services.newer_available', { version: s.newer })}</span>
               {/if}
             </td>
             <td><span class="pill">{word(s.state)}</span></td>
-            <td data-l="Preuve">
+            <td data-l={t('services.proof_label')}>
               {#if s.proof === 'probe'}
-                Sonde HTTP
+                {t('services.proof_probe')}
               {:else if s.proof === 'healthcheck'}
-                Healthcheck
+                {t('services.proof_healthcheck')}
               {:else}
-                <span class="pill warn">Aucune</span>
+                <span class="pill warn">{t('services.proof_none')}</span>
               {/if}
             </td>
-            <td data-l="Notes" class="mono">
+            <td data-l={t('services.notes_label')} class="mono">
               {#if s.repo}
                 {s.repo}
               {:else if s.source_kind === 'local'}
-                Image bâtie ici
+                {t('services.notes_local')}
               {:else if s.source_kind === 'pinned'}
-                Image figée
+                {t('services.notes_pinned')}
               {:else if s.source_kind === 'none'}
-                <span class="pill warn">Aucune trouvée</span>
+                <span class="pill warn">{t('services.notes_none')}</span>
               {:else}
-                <span class="pill warn">À déclarer</span>
+                <span class="pill warn">{t('services.notes_undeclared')}</span>
               {/if}
               {#if s.checked_at}
-                <span class="sub">revu {when(s.checked_at)}</span>
+                <span class="sub">{t('services.checked_at', { time: when(s.checked_at) })}</span>
               {/if}
             </td>
           </tr>
@@ -155,5 +156,5 @@
       </tbody>
     </table>
   {/if}
-  <p class="note more">Ouvre un service pour voir son journal et changer ses réglages.</p>
+  <p class="note more">{t('services.footer_note')}</p>
 {/if}

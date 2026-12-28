@@ -2,6 +2,7 @@
 
 use super::security::refused;
 use super::shell::{Reply, error, reply};
+use crate::i18n::s;
 use crate::store::PushSubscription;
 use crate::{App, now};
 use axum::Json;
@@ -26,7 +27,7 @@ fn status_response(app: &App) -> Response {
         },
         Err(e) => {
             eprintln!("push status: {e:#}");
-            error(StatusCode::INTERNAL_SERVER_ERROR, "Notifications indisponibles.")
+            error(StatusCode::INTERNAL_SERVER_ERROR, s().api_notifications_unavailable)
         }
     }
 }
@@ -66,12 +67,12 @@ pub(super) async fn subscribe(State(app): State<Arc<App>>, headers: HeaderMap, J
     let p256dh = keys.map(|k| string_field(k, "p256dh")).unwrap_or("");
     let auth = keys.map(|k| string_field(k, "auth")).unwrap_or("");
     if !valid_endpoint(endpoint) || !valid_key(p256dh) || !valid_key(auth) {
-        return invalid("Abonnement aux notifications invalide.");
+        return invalid(s().api_invalid_subscription);
     }
     let subscription = PushSubscription { endpoint: endpoint.to_string(), p256dh: p256dh.to_string(), auth: auth.to_string() };
     if let Err(e) = app.store.save_push_subscription(&subscription, now()) {
         eprintln!("push subscribe: {e:#}");
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "Impossible d’enregistrer cet appareil.");
+        return error(StatusCode::INTERNAL_SERVER_ERROR, s().api_cannot_save_device);
     }
     status_response(&app)
 }
@@ -82,11 +83,11 @@ pub(super) async fn unsubscribe(State(app): State<Arc<App>>, headers: HeaderMap,
     }
     let endpoint = string_field(&body, "endpoint");
     if endpoint.is_empty() || endpoint.len() > 2048 {
-        return invalid("Abonnement aux notifications invalide.");
+        return invalid(s().api_invalid_subscription);
     }
     if let Err(e) = app.store.delete_push_subscription(endpoint) {
         eprintln!("push unsubscribe: {e:#}");
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "Impossible de retirer cet appareil.");
+        return error(StatusCode::INTERNAL_SERVER_ERROR, s().api_cannot_remove_device);
     }
     status_response(&app)
 }
@@ -102,7 +103,7 @@ pub(super) async fn test(State(app): State<Arc<App>>, headers: HeaderMap) -> Res
         },
         Err(e) => {
             eprintln!("push test: {e:#}");
-            error(StatusCode::INTERNAL_SERVER_ERROR, "L’envoi de la notification a échoué.")
+            error(StatusCode::INTERNAL_SERVER_ERROR, s().api_notification_failed)
         }
     }
 }

@@ -5,6 +5,7 @@ use super::edit;
 use super::rules::{backup_fresh, lane, stateful};
 use super::{apply, back_up_and_apply, stopping};
 use crate::docker::{self, Image, Project};
+use crate::i18n::{fill, s};
 use crate::policy::Lane;
 use crate::store::Update;
 use crate::{App, now, registry};
@@ -22,19 +23,19 @@ fn valid_tag(tag: &str) -> bool {
 /// recorded or changed, so a bad tag or an unreachable registry changes nothing.
 pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: Option<&str>) -> Result<i64> {
     if stopping(app) {
-        bail!("Dozy redémarre, réessaie dans un instant");
+        bail!("{}", s().reason_shutting_down);
     }
     let key = format!("{project}/{service}");
     let _one = app.bumping.lock().await;
     let found = docker::containers(&app.config.stacks_dir).await?;
-    let c = found.into_iter().find(|c| c.key() == key).ok_or_else(|| anyhow!("Service introuvable dans Docker."))?;
+    let c = found.into_iter().find(|c| c.key() == key).ok_or_else(|| anyhow!("{}", s().err_service_not_in_docker))?;
     if app.config.services.get(&key).is_some_and(|s| s.ignore) {
-        bail!("Service ignoré par la configuration.");
+        bail!("{}", s().err_service_ignored);
     }
     if lane(app, &c) == Lane::Never {
-        bail!("Service exclu des mises à jour.");
+        bail!("{}", s().reason_excluded);
     }
-    let reference = registry::parse(&c.image_ref).ok_or_else(|| anyhow!("L’image actuelle n’a pas de tag à changer."))?;
+    let reference = registry::parse(&c.image_ref).ok_or_else(|| anyhow!("{}", s().err_no_tag_to_change))?;
     let tag = match requested_tag.map(str::trim).filter(|tag| !tag.is_empty()) {
         Some(tag) => tag.to_string(),
         None => app
@@ -43,27 +44,27 @@ pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: O
             .into_iter()
             .find(|t| t.key == key)
             .map(|t| t.latest)
-            .ok_or_else(|| anyhow!("Aucune nouvelle version connue pour {key}."))?,
+            .ok_or_else(|| anyhow!("{}", fill(s().err_no_newer_known, &[("key", key.clone())])))?,
     };
     if !valid_tag(&tag) {
-        bail!("Tag invalide : {tag}");
+        bail!("{}", fill(s().err_invalid_tag, &[("tag", tag.clone())]));
     }
     if tag == reference.tag {
-        bail!("Le service utilise déjà le tag {tag}.");
+        bail!("{}", fill(s().err_already_tag, &[("tag", tag.clone())]));
     }
     let new_ref = format!("{}:{tag}", reference.name);
     let project = Project::from(&c);
-    let declared = project.declared_images().await.context("lecture de la configuration compose")?;
+    let declared = project.declared_images().await.context(s().err_read_compose_config)?;
     match declared.get(service) {
         Some(image) if image == &c.image_ref => {}
-        Some(image) => bail!("Le fichier compose déclare {image} au lieu de {}.", c.image_ref),
-        None => bail!("Service sans image déclarée dans le fichier compose."),
+        Some(image) => bail!("{}", fill(s().err_compose_declares, &[("declared", image.clone()), ("expected", c.image_ref.clone())])),
+        None => bail!("{}", s().err_no_declared_image),
     }
     edit::check_editable(&project, service, &c.image_ref)?;
 
-    docker::pull(&new_ref).await.with_context(|| format!("Téléchargement de {new_ref} impossible"))?;
+    docker::pull(&new_ref).await.with_context(|| fill(s().err_pull_failed, &[("image", new_ref.clone())]))?;
     let new = docker::image(&new_ref).await?;
-    let old = docker::image(&c.image_id).await.context("image actuelle")?;
+    let old = docker::image(&c.image_id).await.context(s().err_current_image)?;
     let record = update_record(&c, &old, &new, &new_ref, now());
     let id = app.store.add_bump(&record, record.detected_at)?;
     drop(_one);

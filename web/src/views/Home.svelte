@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { apiGet, apiPost, app, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
   import { when } from '../lib/format.js';
+  import { t } from '../lib/i18n.svelte.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Loading from '../lib/Loading.svelte';
   import Night from '../lib/Night.svelte';
@@ -38,7 +39,7 @@
   });
 
   onMount(() => {
-    setTitle('La relève');
+    setTitle(t('home.title'));
   });
 
   async function checkNow() {
@@ -47,7 +48,7 @@
     try {
       await apiPost('/api/check');
       triggerRefresh(0);
-      toast('Vérification lancée.');
+      toast(t('home.check_started'));
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
@@ -59,7 +60,7 @@
     holding = id;
     try {
       await apiPost(`/api/update/${id}/hold`);
-      toast('Mise à jour gardée en attente.');
+      toast(t('home.held'));
       triggerRefresh(0);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
@@ -71,9 +72,9 @@
   const checking = $derived(Boolean(data?.checking || requestingCheck));
   const attentionCount = $derived((data?.attention?.length ?? 0) + (data?.failed_deploys ?? 0));
   const blindLabel = (item) => {
-    if (!item.proof && !item.notes) return 'Ni sonde ni notes';
-    if (!item.proof) return 'Aucune sonde';
-    return 'Aucunes notes trouvées';
+    if (!item.proof && !item.notes) return t('home.blind_none');
+    if (!item.proof) return t('home.blind_no_probe');
+    return t('home.blind_no_notes');
   };
 </script>
 
@@ -83,35 +84,35 @@
   <ErrorBox message={error} retry={load} />
 {:else}
   <div class="title">
-    <h1>La relève de ce matin</h1>
+    <h1>{t('home.heading')}</h1>
     {#if attentionCount === 0}
-      <span class="pill pos">Rien à régler</span>
+      <span class="pill pos">{t('home.nothing_to_fix')}</span>
     {:else}
-      <span class="pill warn">{attentionCount} à regarder</span>
+      <span class="pill warn">{t('home.attention_count', { count: attentionCount })}</span>
     {/if}
     <span class="grow"></span>
     <button class="btn" type="button" disabled={checking} onclick={checkNow}>
-      {#if checking}Vérification en cours…{:else}Vérifier maintenant{/if}
+      {#if checking}{t('home.checking')}{:else}{t('home.check_now')}{/if}
     </button>
   </div>
   {#if error}
     <p class="alert" role="alert">{error}</p>
   {/if}
   {#if data.check}
-    <p class="note">Vérifié à {when(data.check.at)} : {data.check.report}</p>
+    <p class="note">{t('home.checked_at', { time: when(data.check.at), report: data.check.report })}</p>
   {/if}
   <p class="lede">
     {#if data.recent.seen === 0}
-      Aucune mise à jour vue depuis 24 h.
+      {t('home.recent_none')}
     {:else}
-      {data.recent.seen} mise(s) à jour depuis 24 h.
+      {t('home.recent_count', { count: data.recent.seen })}
     {/if}
   </p>
 
   <div class="stack">
     {#if data.attention.length > 0}
       <section class="card">
-        <header><h2>À regarder</h2></header>
+        <header><h2>{t('home.attention_heading')}</h2></header>
         {#each data.attention as item (item.id)}
           <article class="need">
             <div>
@@ -121,7 +122,7 @@
             </div>
             <div class="btns">
               <Link href={`/update/${item.id}`} class="btn">
-                {#if item.status === 'pending'}Voir et décider{:else}Voir la preuve{/if}
+                {#if item.status === 'pending'}{t('home.view_decide')}{:else}{t('home.view_proof')}{/if}
               </Link>
               {#if item.status === 'pending'}
                 <button
@@ -130,7 +131,7 @@
                   disabled={holding === item.id}
                   onclick={() => hold(item.id)}
                 >
-                  {#if holding === item.id}En attente…{:else}Garder en attente{/if}
+                  {#if holding === item.id}{t('home.holding')}{:else}{t('home.hold')}{/if}
                 </button>
               {/if}
             </div>
@@ -141,43 +142,43 @@
 
     {#if data.deploys.length > 0}
       <section class="card">
-        <header><h2>Déploiements</h2><span>3 derniers jours</span></header>
+        <header><h2>{t('home.deploys_heading')}</h2><span>{t('home.deploys_window')}</span></header>
         <DeployTable deploys={data.deploys} />
       </section>
     {/if}
 
     {#if data.scheduled.length > 0}
       <section class="card">
-        <header><h2>Prévues à la prochaine passe</h2><span>Elles s’appliqueront toutes seules</span></header>
+        <header><h2>{t('home.scheduled_heading')}</h2><span>{t('home.scheduled_note')}</span></header>
         <UpdateTable updates={data.scheduled} />
       </section>
     {/if}
 
     <dl class="kpis">
-      <div><dt>Vues</dt><dd>{data.recent.seen}</dd><small>depuis 24 h</small></div>
+      <div><dt>{t('home.kpi_seen')}</dt><dd>{data.recent.seen}</dd><small>{t('home.kpi_seen_window')}</small></div>
       <div>
-        <dt>Saines</dt>
+        <dt>{t('home.kpi_ok')}</dt>
         <dd>{data.recent.ok}</dd>
-        <small>et {data.recent.untested} non testée(s)</small>
+        <small>{t('home.kpi_untested', { count: data.recent.untested })}</small>
       </div>
       <div>
-        <dt>En surveillance</dt>
+        <dt>{t('home.kpi_watching')}</dt>
         <dd>{data.recent.watching}</dd>
-        <small>verdict à venir</small>
+        <small>{t('home.kpi_watching_note')}</small>
       </div>
       <div class={data.recent.failed > 0 ? 'bad' : undefined}>
-        <dt>Échecs</dt>
+        <dt>{t('home.kpi_failed')}</dt>
         <dd>{data.recent.failed}</dd>
-        <small>{data.recent.rolled_back} revenu(s) en arrière</small>
+        <small>{t('home.kpi_rolled_back', { count: data.recent.rolled_back })}</small>
       </div>
     </dl>
 
     <div class="cols">
       <Night night={data.night} />
       <section class="card">
-        <header><h2>Angles morts</h2><span>Ce qui empêche de juger, revu chaque jour</span></header>
+        <header><h2>{t('home.blind_heading')}</h2><span>{t('home.blind_note')}</span></header>
         {#if data.blind.first.length === 0}
-          <p>Aucun : chaque service a une preuve de santé, et des notes quand il y en a.</p>
+          <p>{t('home.blind_empty')}</p>
         {:else}
           <dl class="kv">
             {#each data.blind.first as item (item.name)}
@@ -187,17 +188,17 @@
               </div>
             {/each}
           </dl>
-          <p class="more"><Link href="/services?tab=blind" class="btn">Voir les {data.blind.total}</Link></p>
+          <p class="more"><Link href="/services?tab=blind" class="btn">{t('home.blind_view_all', { count: data.blind.total })}</Link></p>
         {/if}
       </section>
     </div>
 
     <section class="card">
-      <header><h2>Verdicts de ce matin</h2><span>Fenêtres terminées depuis 24 h</span></header>
+      <header><h2>{t('home.verdicts_heading')}</h2><span>{t('home.verdicts_window')}</span></header>
       {#if data.verdicts.length === 0}
         <div class="empty">
-          <b>Aucun verdict encore</b>
-          Le premier tombe à la fin de la fenêtre de surveillance.
+          <b>{t('home.verdicts_empty_title')}</b>
+          {t('home.verdicts_empty_text')}
         </div>
       {:else}
         <UpdateTable updates={data.verdicts} />

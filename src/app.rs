@@ -46,6 +46,7 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         None => PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?).join(".config/dozy/dozy.toml"),
     };
     let config = Config::load(&path)?;
+    crate::i18n::set_language(&config.language);
     let brain = Brain::load(&path.with_file_name("brain.toml"))?;
     let store = Store::open(&config.data_dir.join("dozy.db"))?;
     let vapid = crate::push::Vapid::load_or_create(&store)?;

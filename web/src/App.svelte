@@ -1,7 +1,8 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { app, startStream } from './lib/state.svelte.js';
   import { when } from './lib/format.js';
+  import { setLocale, t } from './lib/i18n.svelte.js';
   import Icon from './lib/Icon.svelte';
   import Link from './lib/Link.svelte';
   import Toast from './lib/Toast.svelte';
@@ -14,12 +15,12 @@
   import RestartService from './views/RestartService.svelte';
   import Settings from './views/Settings.svelte';
 
-  const nav = [
-    { href: '/', label: 'La relève', icon: 'home' },
-    { href: '/updates', label: 'Mises à jour', icon: 'list' },
-    { href: '/services', label: 'Services', icon: 'box' },
-    { href: '/settings', label: 'Réglages', icon: 'gear' },
-  ];
+  const nav = $derived([
+    { href: '/', label: t('app.nav.home'), icon: 'home' },
+    { href: '/updates', label: t('app.nav.updates'), icon: 'list' },
+    { href: '/services', label: t('app.nav.services'), icon: 'box' },
+    { href: '/settings', label: t('app.nav.settings'), icon: 'gear' },
+  ]);
 
   const active = $derived.by(() => {
     const name = app.route.name;
@@ -30,9 +31,16 @@
     return '/';
   });
 
-  const liveLabel = $derived(app.connected ? 'En direct' : app.everConnected ? 'Reconnexion…' : 'Connexion…');
-  const mobileLabel = $derived(app.connected ? 'En direct' : app.everConnected ? 'Hors ligne' : 'Connexion…');
+  const liveLabel = $derived(app.connected ? t('app.live') : app.everConnected ? t('app.reconnecting') : t('app.connecting'));
+  const mobileLabel = $derived(app.connected ? t('app.live') : app.everConnected ? t('app.offline') : t('app.connecting'));
   const offline = $derived(!app.connected && app.everConnected);
+
+  // Apply the server's language only when it changes, so that a preview in Settings survives
+  // the live refreshes. setLocale reads the locale, hence untrack.
+  const serverLanguage = $derived(app.shell.language);
+  $effect(() => {
+    if (serverLanguage) untrack(() => setLocale(serverLanguage));
+  });
 
   onMount(() => startStream());
 </script>
@@ -40,22 +48,22 @@
 <div class="frame">
   <div class="brand">
     <img src="/assets/owl.svg" alt="" width="30" height="30" />Dozy
-    <span class={app.connected ? 'mobile-live' : 'mobile-live down'} title="Flux temps réel">
+    <span class={app.connected ? 'mobile-live' : 'mobile-live down'} title={t('app.realtimeTitle')}>
       <i class="dot" aria-hidden="true"></i>{mobileLabel}
     </span>
   </div>
   <div class="top">
     <span class="stamp">
-      {#if app.shell.checked_at}Dernier passage à {when(app.shell.checked_at)}{:else}Aucun passage encore{/if}
+      {#if app.shell.checked_at}{t('app.lastRun', { time: when(app.shell.checked_at) })}{:else}{t('app.noRunYet')}{/if}
     </span>
     <span class="stamp">
-      {#if app.shell.update_at}Mises à jour chaque jour à {app.shell.update_at}{:else}Observateur : Dozy ne modifie rien{/if}
+      {#if app.shell.update_at}{t('app.dailyUpdates', { time: app.shell.update_at })}{:else}{t('app.observer')}{/if}
     </span>
-    <span class={app.connected ? 'stamp live' : 'stamp live down'} title="Les changements arrivent par le flux temps réel">
+    <span class={app.connected ? 'stamp live' : 'stamp live down'} title={t('app.liveTitle')}>
       <i class="dot" aria-hidden="true"></i>{liveLabel}
     </span>
   </div>
-  <nav class="side" aria-label="Principal">
+  <nav class="side" aria-label={t('app.navAria')}>
     {#each nav as item (item.href)}
       <Link href={item.href} current={active === item.href}>
         <Icon name={item.icon} />
@@ -68,7 +76,7 @@
   </nav>
   <main class="sheet" id="view" tabindex="-1">
     {#if offline}
-      <p class="banner" role="status">Flux coupé, données peut-être périmées — reconnexion…</p>
+      <p class="banner" role="status">{t('app.offlineBanner')}</p>
     {/if}
     {#key app.route.full}
       {#if app.saved}
@@ -93,7 +101,7 @@
     {/key}
   </main>
 </div>
-<nav class="tabbar" aria-label="Principal">
+<nav class="tabbar" aria-label={t('app.navAria')}>
   {#each nav as item (item.href)}
     <Link href={item.href} current={active === item.href}>
       <Icon name={item.icon} />

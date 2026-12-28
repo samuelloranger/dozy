@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { apiGet, apiPost, navigate, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
   import { nameOf } from '../lib/format.js';
+  import { t } from '../lib/i18n.svelte.js';
   import Link from '../lib/Link.svelte';
 
   let { project, service } = $props();
@@ -16,7 +17,7 @@
   let restarting = $state(false);
 
   onMount(async () => {
-    setTitle('Redémarrer');
+    setTitle(t('restart.title'));
     try {
       // Any read gives us the frame's token, which the restart request must send back.
       await apiGet('/api/settings');
@@ -32,7 +33,7 @@
     error = '';
     try {
       await apiPost(`${apiBase}/restart`);
-      toast(`Redémarrage de ${name} lancé.`);
+      toast(t('restart.started', { name }));
       triggerRefresh(0);
       navigate(pageBase);
     } catch (e) {
@@ -43,16 +44,16 @@
   }
 </script>
 
-<h1>Redémarrer {name} ?</h1>
+<h1>{t('restart.heading', { name })}</h1>
 <p class="lede">
-  Le service sera coupé quelques secondes. S’il porte le réseau d’autres conteneurs, ils redémarrent aussi.
+  {t('restart.lede')}
 </p>
 {#if error}
   <p class="alert" role="alert">{error}</p>
 {/if}
 <div class="btns actions">
   <button class="btn primary" type="button" disabled={restarting || !ready} onclick={confirm}>
-    {#if restarting}Redémarrage…{:else}Redémarrer{/if}
+    {#if restarting}{t('restart.restarting')}{:else}{t('restart.title')}{/if}
   </button>
-  <Link href={pageBase} class="btn">Annuler</Link>
+  <Link href={pageBase} class="btn">{t('restart.cancel')}</Link>
 </div>

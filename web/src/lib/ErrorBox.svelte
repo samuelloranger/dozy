@@ -1,13 +1,15 @@
 <script>
-  let { message = 'Erreur inconnue.', retry = undefined } = $props();
+  import { t } from './i18n.svelte.js';
+
+  let { message = undefined, retry = undefined } = $props();
 </script>
 
 <div class="stack">
   <div class="empty" role="alert">
-    <b>Impossible de charger cette page</b>
-    {message}
+    <b>{t('common.error.loadFailed')}</b>
+    {message ?? t('common.error.unknown')}
     {#if retry}
-      <div class="more"><button class="btn" type="button" onclick={retry}>Réessayer</button></div>
+      <div class="more"><button class="btn" type="button" onclick={retry}>{t('common.retry')}</button></div>
     {/if}
   </div>
 </div>

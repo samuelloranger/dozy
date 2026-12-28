@@ -4,6 +4,7 @@ use super::queries::source_of;
 use super::security::refused;
 use super::settings::{Fields, field, saved, table};
 use super::shell::{Reply, error, reply};
+use crate::i18n::s;
 use crate::notify::{name, reason};
 use crate::policy::Lane;
 use crate::{App, config, docker, notes, update};
@@ -18,7 +19,7 @@ use std::sync::Arc;
 pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>) -> Reply {
     let key = format!("{project}/{service}");
     let Some(known) = app.store.known()?.into_iter().find(|k| k.key == key) else {
-        return Ok(error(StatusCode::NOT_FOUND, "Service inconnu."));
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
     };
     let running = docker::containers(&app.config.stacks_dir).await?.into_iter().find(|c| c.key() == key);
     let logs = match &running {
@@ -81,7 +82,7 @@ pub(super) async fn bump(
     }
     let key = format!("{project}/{service}");
     if !app.store.known()?.iter().any(|k| k.key == key) {
-        return Ok(error(StatusCode::NOT_FOUND, "Service inconnu."));
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
     }
     match update::bump(&app, &project, &service, form.tag.as_deref()).await {
         Ok(id) => reply(&app, json!({ "id": id })),
@@ -100,7 +101,7 @@ pub(super) async fn save_service(
     }
     let key = format!("{project}/{service}");
     if !app.store.known()?.iter().any(|k| k.key == key) {
-        return Ok(error(StatusCode::NOT_FOUND, "Service inconnu."));
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
     }
     let notes_value = field(&form, "notes");
     let notes_setting = if notes_value.is_empty() {
@@ -108,7 +109,7 @@ pub(super) async fn save_service(
     } else {
         match notes::repo_slug(&format!("github:{}", notes_value.trim_start_matches("github:"))) {
             Some(slug) => format!("github:{slug}"),
-            None => return Ok(error(StatusCode::UNPROCESSABLE_ENTITY, "La source des notes s’écrit owner/repo.")),
+            None => return Ok(error(StatusCode::UNPROCESSABLE_ENTITY, s().api_notes_source)),
         }
     };
     let mut values = vec![

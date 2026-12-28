@@ -3,6 +3,7 @@
 use super::security::refused;
 use super::shell::{Failure, Reply, error, reply};
 use crate::config::{self, Backend, Brain};
+use crate::i18n::s;
 use crate::{App, brain};
 use axum::Json;
 use axum::extract::State;
@@ -54,6 +55,7 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
             "min_age": app.config.min_age,
             "auto_rollback": if app.config.auto_rollback { "yes" } else { "no" },
             "digest_at": app.config.digest_at,
+            "language": app.config.language,
         },
         "brain": { "backend": backend, "base_url": brain.base_url.as_deref().unwrap_or(""), "model": brain.model },
         "checkpoints": app.config.checkpoints.join(", "),
@@ -68,13 +70,18 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(no) = refused(&headers) {
         return no;
     }
-    let change = table(vec![
+    let mut change = table(vec![
         ("update_at", toml::Value::from(field(&form, "update_at"))),
         ("digest_at", toml::Value::from(field(&form, "digest_at"))),
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
     ]);
+    // A page that does not send it (a tab left open across an upgrade) keeps the current one.
+    let language = field(&form, "language");
+    if !language.is_empty() {
+        change.insert("language".into(), config::normalize_language(language).into());
+    }
     match config::save_overrides(&app.config_path, change) {
         Ok(()) => saved(&app, ""),
         Err(e) => invalid(&format!("{e:#}")),
@@ -104,7 +111,7 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
     if let Some(url) = &base_url
         && !(url.starts_with("http://") || url.starts_with("https://"))
     {
-        return Ok(invalid("L’adresse doit commencer par http:// ou https://."));
+        return Ok(invalid(s().api_address_scheme));
     }
     let moved = base_url != next.base_url;
     next.base_url = base_url;
@@ -119,7 +126,7 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
         // Whoever can reach this page must not be able to send the stored key somewhere else.
         next.api_key_file = None;
         next.api_key_env = None;
-        note = "L’adresse a changé : saisis la clé de nouveau.";
+        note = s().api_address_changed;
     }
     Ok(match next.save(&app.config_path.with_file_name("brain.toml")) {
         Ok(()) => saved(&app, note),

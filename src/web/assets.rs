@@ -2,12 +2,14 @@
 //! Browsers keep them, so that moving between pages never draws the text in another font first.
 
 use super::security::hex;
-use axum::extract::Path;
+use crate::i18n::{language, s};
+use crate::App;
+use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
+use std::sync::Arc;
 
 const SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/ui/app.js"));
 const STYLE: &str = include_str!("../../assets/style.css");
@@ -45,7 +47,9 @@ pub(super) async fn owl() -> Response {
 }
 
 pub(super) async fn sw() -> Response {
-    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], SW).into_response()
+    // The offline page is the one text the service worker itself shows.
+    let body = SW.replace("__DOZY_LANG__", language()).replace("__DOZY_OFFLINE__", s().offline);
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], body).into_response()
 }
 
 fn icon_bytes(name: &str) -> Option<&'static [u8]> {
@@ -85,23 +89,23 @@ fn versioned_bytes(path: &str, content: &[u8]) -> String {
     format!("{path}?v={}", &hex(&Sha256::digest(content))[..12])
 }
 
-pub(super) async fn manifest() -> Response {
-    static MANIFEST: OnceLock<String> = OnceLock::new();
-    let manifest = MANIFEST.get_or_init(manifest_json);
-    ([(header::CONTENT_TYPE, "application/manifest+json; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], manifest.as_str())
+pub(super) async fn manifest(State(app): State<Arc<App>>) -> Response {
+    let manifest = manifest_json(&app.config.language);
+    ([(header::CONTENT_TYPE, "application/manifest+json; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], manifest)
         .into_response()
 }
 
-fn manifest_json() -> String {
+fn manifest_json(language: &str) -> String {
+    let fr = language == "fr";
     let apple = versioned_bytes("/assets/icons/apple-touch-icon.png", ICON_APPLE);
     let icon192 = versioned_bytes("/assets/icons/icon-192.png", ICON_192);
     let icon512 = versioned_bytes("/assets/icons/icon-512.png", ICON_512);
     let maskable = versioned_bytes("/assets/icons/icon-maskable-512.png", ICON_MASKABLE);
     json!({
-        "name": "Dozy — mises à jour du homelab",
+        "name": if fr { "Dozy — mises à jour du homelab" } else { "Dozy — homelab updates" },
         "short_name": "Dozy",
-        "description": "Dozy surveille les mises à jour et la santé des services du homelab.",
-        "lang": "fr",
+        "description": if fr { "Dozy surveille les mises à jour et la santé des services du homelab." } else { "Dozy watches homelab service updates and health." },
+        "lang": language,
         "dir": "ltr",
         "id": "/",
         "start_url": "/",
@@ -117,24 +121,24 @@ fn manifest_json() -> String {
             { "src": apple, "sizes": "180x180", "type": "image/png", "purpose": "any" }
         ],
         "shortcuts": [
-            { "name": "Mises à jour", "short_name": "Mises à jour", "url": "/updates" },
+            { "name": if fr { "Mises à jour" } else { "Updates" }, "short_name": if fr { "Mises à jour" } else { "Updates" }, "url": "/updates" },
             { "name": "Services", "short_name": "Services", "url": "/services" },
-            { "name": "Réglages", "short_name": "Réglages", "url": "/settings" }
+            { "name": if fr { "Réglages" } else { "Settings" }, "short_name": if fr { "Réglages" } else { "Settings" }, "url": "/settings" }
         ]
     })
     .to_string()
 }
 
 /// The only document: it names the current script and style, so it is never kept.
-pub(super) async fn index() -> Response {
-    static PAGE: OnceLock<String> = OnceLock::new();
-    let page = PAGE.get_or_init(document);
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], page.as_str())
+pub(super) async fn index(State(app): State<Arc<App>>) -> Response {
+    let page = document(&app.config.language);
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], page)
         .into_response()
 }
 
 /// The fonts are asked for before the style sheet, so that the first paint already has them.
-fn document() -> String {
+fn document(language: &str) -> String {
+    let description = if language == "fr" { "Dozy surveille les mises à jour et la santé des services du homelab." } else { "Dozy watches homelab service updates and health." };
     let fonts: String = FONTS
         .iter()
         .map(|(name, _)| format!("<link rel=\"preload\" href=\"/assets/{name}\" as=\"font\" type=\"font/woff2\" crossorigin>"))
@@ -145,13 +149,13 @@ fn document() -> String {
     let style = versioned("/assets/style.css", STYLE);
     let script = versioned("/assets/app.js", SCRIPT);
     format!(
-        "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\">\
+        "<!DOCTYPE html><html lang=\"{language}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
          <meta name=\"theme-color\" content=\"#14303a\">\
          <meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#eef4f4\">\
          <meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#0b0e0f\">\
-         <meta name=\"description\" content=\"Dozy surveille les mises à jour et la santé des services du homelab.\">\
+         <meta name=\"description\" content=\"{description}\">\
          <meta name=\"mobile-web-app-capable\" content=\"yes\">\
          <meta name=\"apple-mobile-web-app-capable\" content=\"yes\">\
          <meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\">\
@@ -175,12 +179,13 @@ mod tests {
         let response = asset("text/css", b"a{}");
         assert_eq!(response.headers()[header::CACHE_CONTROL], KEEP);
         assert_ne!(versioned("/s", "a{}"), versioned("/s", "b{}"));
-        assert!(document().contains(&versioned("/assets/app.js", SCRIPT)));
+        assert!(document("en").contains(&versioned("/assets/app.js", SCRIPT)));
     }
 
     #[test]
     fn the_document_and_manifest_are_an_installable_pwa() {
-        let page = document();
+        let page = document("fr");
+        assert!(page.contains("<html lang=\"fr\">"));
         for needle in [
             "rel=\"manifest\"",
             "name=\"apple-mobile-web-app-capable\"",
@@ -191,13 +196,16 @@ mod tests {
         ] {
             assert!(page.contains(needle), "missing {needle}");
         }
-        let manifest: serde_json::Value = serde_json::from_str(&manifest_json()).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest_json("en")).unwrap();
+        assert_eq!(manifest["lang"], "en");
+        assert_eq!(manifest["shortcuts"][2]["name"], "Settings");
         assert_eq!(manifest["display"], "standalone");
         assert_eq!(manifest["start_url"], "/");
         assert_eq!(manifest["scope"], "/");
         assert_eq!(manifest["icons"].as_array().unwrap().len(), 4);
         assert!(manifest["icons"][2]["purpose"] == "maskable");
         assert!(manifest["icons"][0]["src"].as_str().unwrap().starts_with("/assets/icons/icon-192.png?v="));
+        assert!(SW.contains("__DOZY_OFFLINE__") && SW.contains("__DOZY_LANG__"));
         assert!(SW.contains("addEventListener('push'"));
         assert!(SW.contains("addEventListener('notificationclick'"));
         assert_eq!(icon_bytes("icon-192.png").unwrap()[..4], [0x89, b'P', b'N', b'G']);

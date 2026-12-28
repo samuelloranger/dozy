@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { apiGet, app, clearSaved, navigate } from './state.svelte.js';
+  import { t } from './i18n.svelte.js';
 
   // The CSRF token is random per process: a different one proves Dozy restarted.
   const initialToken = app.shell?.csrf ?? null;
@@ -13,7 +14,7 @@
   }
 
   const message = $derived(
-    sawOffline || !app.connected ? 'Dozy redémarre, reconnexion…' : 'Dozy redémarre pour appliquer le réglage.',
+    sawOffline || !app.connected ? t('common.saved.restartingReconnect') : t('common.saved.restartingApply'),
   );
 
   onMount(() => {
@@ -43,6 +44,6 @@
   });
 </script>
 
-<h1>Enregistré</h1>
+<h1>{t('common.saved.title')}</h1>
 <p class="lede" role="status">{message} {app.saved?.note ?? ''}</p>
-<p class="more"><button class="btn" type="button" onclick={back}>Revenir maintenant</button></p>
+<p class="more"><button class="btn" type="button" onclick={back}>{t('common.saved.backNow')}</button></p>

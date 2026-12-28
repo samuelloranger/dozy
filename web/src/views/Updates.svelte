@@ -1,18 +1,19 @@
 <script>
   import { onMount } from 'svelte';
   import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
+  import { t } from '../lib/i18n.svelte.js';
   import DeployTable from '../lib/DeployTable.svelte';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Loading from '../lib/Loading.svelte';
   import UpdateTable from '../lib/UpdateTable.svelte';
 
   const tabs = [
-    ['all', 'Tout'],
-    ['pending', 'En attente'],
-    ['failed', 'Échecs'],
-    ['watching', 'En surveillance'],
-    ['ok', 'Saines'],
-    ['deploys', 'Déploiements'],
+    ['all', 'updates.tab_all'],
+    ['pending', 'updates.tab_pending'],
+    ['failed', 'updates.tab_failed'],
+    ['watching', 'updates.tab_watching'],
+    ['ok', 'updates.tab_ok'],
+    ['deploys', 'updates.tab_deploys'],
   ];
 
   const params = new URLSearchParams(location.search);
@@ -46,7 +47,7 @@
   });
 
   onMount(() => {
-    setTitle('Mises à jour');
+    setTitle(t('updates.title'));
   });
 
   function syncQuery() {
@@ -81,11 +82,9 @@
 {:else if !data}
   <ErrorBox message={error} retry={load} />
 {:else}
-  <h1>Mises à jour</h1>
+  <h1>{t('updates.title')}</h1>
   <p class="lede">
-    {count}
-    {#if tab === 'deploys'}déploiement(s){:else}résultat(s){/if}
-    sur les 7 derniers jours.
+    {t(tab === 'deploys' ? 'updates.count_deploys' : 'updates.count_results', { count })}
   </p>
   {#if error}
     <p class="alert" role="alert">{error}</p>
@@ -96,16 +95,16 @@
       type="search"
       value={q}
       oninput={onSearch}
-      placeholder="Chercher un service…"
-      aria-label="Chercher un service"
+      placeholder={t('updates.search_placeholder')}
+      aria-label={t('updates.search_label')}
     />
-    <button class="btn" type="submit">Chercher</button>
+    <button class="btn" type="submit">{t('updates.search_button')}</button>
   </form>
 
-  <nav class="tabs" aria-label="Filtres">
+  <nav class="tabs" aria-label={t('updates.filters_label')}>
     {#each tabs as [key, label] (key)}
       <button type="button" aria-current={tab === key ? 'page' : undefined} onclick={() => setTab(key)}>
-        {label}
+        {t(label)}
       </button>
     {/each}
   </nav>
@@ -113,16 +112,16 @@
   {#if tab === 'deploys'}
     {#if data.deploys.length === 0}
       <div class="empty">
-        <b>Aucun déploiement</b>
-        Ils arrivent par webhook.
+        <b>{t('updates.deploys_empty_title')}</b>
+        {t('updates.deploys_empty_text')}
       </div>
     {:else}
       <DeployTable deploys={data.deploys} />
     {/if}
   {:else if shown.length === 0}
     <div class="empty">
-      <b>Aucune mise à jour ici</b>
-      Elles apparaissent dès qu’une image change.
+      <b>{t('updates.empty_title')}</b>
+      {t('updates.empty_text')}
     </div>
   {:else}
     <UpdateTable updates={shown} />

@@ -1,6 +1,7 @@
 //! Release notes and their summary, for one update or for those still waiting.
 
 use crate::config::Backend;
+use crate::i18n::{fill, s};
 use crate::store::Update;
 use crate::{App, brain, notes, notify};
 use anyhow::Result;
@@ -15,9 +16,7 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     u.attempts += 1;
     if let Some(version) = notes::rebuild(u.from_version.as_deref(), u.to_version.as_deref()) {
         u.notes_kind = Some("rebuild".into());
-        u.summary = Some(format!(
-            "Reconstruction de l’image : l’application reste en {version}, seul l’emballage change."
-        ));
+        u.summary = Some(fill(s().rebuild_summary, &[("version", version.to_string())]));
         u.risk = Some("none".into());
         u.brain_error = None;
         return app.store.save_enrichment(u, true);

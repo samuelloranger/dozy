@@ -248,20 +248,20 @@ lane = "ask"
   const stale = latest("dozye2e/stale");
   await post(`/api/update/${stale.id}/apply`, token_);
   const refused = await read(`/api/update/${stale.id}`);
-  check("a refused apply says why on the page", (refused.last_error ?? "").includes("pas de sauvegarde récente"), refused.last_error);
+  check("a refused apply says why on the page", (refused.last_error ?? "").includes("no recent backup"), refused.last_error);
   check("the page offers to back up first", (refused.actions ?? []).includes("backup"), refused.actions);
   check("nothing shown as applied before it is", refused.applied_at === null && refused.checkpoints === null, refused);
   await post(`/api/update/${stale.id}/backup`, token_);
   await Bun.sleep(5000);
   const failedBackup = await read(`/api/update/${stale.id}`);
-  check("a backup that leaves no dump refuses the update", (await running("dozye2e", "stale")).image === old.stale && (failedBackup.last_error ?? "").includes("la sauvegarde a échoué"), failedBackup.last_error);
+  check("a backup that leaves no dump refuses the update", (await running("dozye2e", "stale")).image === old.stale && (failedBackup.last_error ?? "").includes("the backup failed"), failedBackup.last_error);
   writeFileSync(join(root, "dump-works"), "");
   await post(`/api/update/${stale.id}/backup`, token_);
   const busyBackup = await read(`/api/update/${stale.id}`);
   check("the page says the backup is running", busyBackup.busy === true, busyBackup);
   await Bun.sleep(9000);
   check("backed up, then applied", (await running("dozye2e", "stale")).image === next.stale && latest("dozye2e/stale")?.status === "watching", latest("dozye2e/stale"));
-  check("the failure reported by the backup job is announced", messages.some((m) => m.title === "Dozy : sauvegarde incomplète"), messages.map((m) => m.title));
+  check("the failure reported by the backup job is announced", messages.some((m) => m.title === "Dozy: incomplete backup"), messages.map((m) => m.title));
 
   const major = latest("dozye2e/major");
   check("approve from the page", (await post(`/api/update/${major.id}/apply`, token_)).status === 204);
@@ -293,8 +293,8 @@ lane = "ask"
   check("a finished one-shot job is noted as done, never as a failure", rows().filter((r) => r.key === "dozyhook/job").map((r) => r.status).join() === "done", rows().filter((r) => r.key.startsWith("dozyhook")));
   check("no alert for it", !messages.some((m) => m.message.startsWith("dozyhook/job")), messages.map((m) => m.message));
   check("deploys, failed ones included, are on the page", deploys.some((d: any) => d.name === "badhook") && deploys.some((d: any) => d.outcome === "failed") && deploys.some((d: any) => d.outcome === "ok"), deploys);
-  check("deploy announced", messages.some((m) => m.title === "Dozy : déploiement réussi"), messages.map((m) => m.title));
-  check("rollback announced", messages.some((m) => m.message.includes("L’ancienne image est remise")), messages.map((m) => m.message));
+  check("deploy announced", messages.some((m) => m.title === "Dozy: deployment succeeded"), messages.map((m) => m.title));
+  check("rollback announced", messages.some((m) => m.message.includes("The previous image is back")), messages.map((m) => m.message));
 
   // --- stopped in the middle of a change ---
   const slow = latest("dozye2e/slow");

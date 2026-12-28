@@ -1,5 +1,6 @@
 //! Web Push notifications (RFC 8030/8291/8292) for installed PWAs, including iOS Home Screen apps.
 
+use crate::i18n::s;
 use crate::App;
 use crate::store::{PushSubscription, Store};
 use anyhow::Result;
@@ -135,7 +136,7 @@ pub async fn send(app: &App, title: &str, message: &str, priority: u8, path: &st
             Ok(message) => message,
             Err(e) => {
                 report.failed += 1;
-                eprintln!("push: message non chiffré : {e:#}");
+                eprintln!("push: unencrypted message: {e:#}");
                 continue;
             }
         };
@@ -169,11 +170,11 @@ pub async fn send(app: &App, title: &str, message: &str, priority: u8, path: &st
             }
             Ok(response) => {
                 report.failed += 1;
-                eprintln!("push: service de push a répondu {}", response.status());
+                eprintln!("push: push service answered {}", response.status());
             }
             Err(e) => {
                 report.failed += 1;
-                eprintln!("push: envoi impossible : {e}");
+                eprintln!("push: sending failed: {e}");
             }
         }
     }
@@ -183,8 +184,8 @@ pub async fn send(app: &App, title: &str, message: &str, priority: u8, path: &st
 pub async fn send_test(app: &App) -> Result<Report> {
     send(
         app,
-        "Dozy : notification de test",
-        "Les notifications fonctionnent sur cet appareil.",
+        s().push_test_title,
+        s().push_test_body,
         3,
         "/settings",
     )

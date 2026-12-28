@@ -1,6 +1,7 @@
 //! Any OpenAI-compatible API. The request never offers a tool.
 
 use crate::config::Brain;
+use crate::i18n::{fill, s};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::net::IpAddr;
@@ -37,7 +38,7 @@ pub(super) async fn openai(
     let url = reqwest::Url::parse(&format!("{base}/chat/completions"))?;
     let key = api_key(brain)?;
     if key.is_some() && url.scheme() != "https" && !url.host_str().is_some_and(is_private) {
-        bail!("refusing to send the API key over plain http to a public address");
+        bail!("{}", s().err_plain_http_key);
     }
     let schema = json!({
         "type": "object", "additionalProperties": false, "required": ["summary", "risk", "breaking"],
@@ -73,12 +74,12 @@ pub(super) async fn openai(
             continue;
         }
         if status >= 300 {
-            bail!("the model API answered {status}");
+            bail!("{}", fill(s().err_model_answered, &[("status", status.to_string())]));
         }
         let reply: Value = response.json().await?;
         return Ok(reply["choices"][0]["message"]["content"].as_str().context("empty reply")?.to_string());
     }
-    bail!("the model API refused the request")
+    bail!("{}", s().err_model_refused)
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 use super::security::refused;
 use super::shell::{Reply, error, reply};
 use crate::config::Backend;
+use crate::i18n::s;
 use crate::docker;
 use crate::notify::{name, reason, version};
 use crate::store::Update;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Reply {
     let Some(u) = app.store.update(id)? else {
-        return Ok(error(StatusCode::NOT_FOUND, "Mise à jour inconnue."));
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_update));
     };
     let offsets = app.config.checkpoint_seconds()?;
     let previous = docker::image(&u.from_image).await.is_ok();

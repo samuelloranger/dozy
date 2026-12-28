@@ -1,6 +1,7 @@
 //! "Check now": look for new images without applying anything.
 
 use super::security::refused;
+use crate::i18n::{fill, s};
 use crate::update::{self, Mode};
 use crate::{App, now};
 use axum::extract::{Path, State};
@@ -41,9 +42,9 @@ fn start_check(app: Arc<App>, only: Option<String>) {
         let done = Checked(app.clone(), marker);
         let outcome = update::run(&app, Mode::Check, only.as_deref()).await;
         let summary = match outcome {
-            Ok(report) if report.is_empty() => "rien de nouveau".to_string(),
+            Ok(report) if report.is_empty() => s().check_nothing_new.to_string(),
             Ok(report) => report.join(" · "),
-            Err(e) => format!("échec : {e:#}"),
+            Err(e) => fill(s().check_failed, &[("error", format!("{e:#}"))]),
         };
         // Clear the marker first: the store write below wakes the pages, which then see it is over.
         drop(done);

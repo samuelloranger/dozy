@@ -1,0 +1,238 @@
+//! Backend strings: notifications, the daily digest, API errors and the offline page.
+//! One process serves one owner and changing the language restarts it (see the settings
+//! page), so the current language is process-wide, set once when the app loads.
+//! Internal codes ("shutting down", "no fresh backup", ...) stay stable in the store;
+//! only what a person reads goes through this table.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static FRENCH: AtomicBool = AtomicBool::new(false);
+
+pub fn set_language(language: &str) {
+    FRENCH.store(language == "fr", Ordering::Relaxed);
+}
+
+pub fn language() -> &'static str {
+    if FRENCH.load(Ordering::Relaxed) { "fr" } else { "en" }
+}
+
+/// The strings of the configured language; English unless "fr" was set.
+pub fn s() -> &'static Strings {
+    strings(language())
+}
+
+pub fn strings(language: &str) -> &'static Strings {
+    if language == "fr" { &FR } else { &EN }
+}
+
+/// Fills `{name}` placeholders: `fill(s().digest_failed, &[("n", "2".into())])`.
+pub fn fill(template: &str, values: &[(&str, String)]) -> String {
+    let mut out = template.to_string();
+    for (name, value) in values {
+        out = out.replace(&format!("{{{name}}}"), value);
+    }
+    out
+}
+
+macro_rules! strings {
+    ($($field:ident: $en:expr, $fr:expr;)*) => {
+        pub struct Strings { $(pub $field: &'static str,)* }
+        pub static EN: Strings = Strings { $($field: $en,)* };
+        pub static FR: Strings = Strings { $($field: $fr,)* };
+        /// Every (name, English, French) triple, for the parity test.
+        #[cfg(test)]
+        pub fn pairs() -> Vec<(&'static str, &'static str, &'static str)> {
+            vec![$((stringify!($field), $en, $fr),)*]
+        }
+    };
+}
+
+strings! {
+    // Reason codes stored on updates, shown in the UI and in notifications.
+    reason_out_of_memory: "out of memory", "mémoire épuisée";
+    reason_restart_loop: "restarting in a loop", "redémarre en boucle";
+    reason_healthcheck: "healthcheck failing", "healthcheck en échec";
+    reason_exited: "stopped on its own", "s’est arrêté tout seul";
+    reason_probe: "the probe no longer answers", "la sonde ne répond plus";
+    reason_removed: "service removed", "service supprimé";
+    reason_seen_late: "seen too late to cover the window", "vue trop tard pour couvrir la fenêtre";
+    reason_approval: "waiting for your OK", "attend ton OK";
+    reason_major: "major version", "version majeure";
+    reason_breaking: "breaking change", "changement cassant";
+    reason_no_backup: "no recent backup", "pas de sauvegarde récente";
+    reason_backup_failed: "the backup failed, the detail is in Dozy's log", "la sauvegarde a échoué, le détail est dans le journal de Dozy";
+    reason_no_summary: "summary unavailable", "résumé indisponible";
+    reason_apply_failed: "the update could not be applied", "la mise à jour n’a pas pu s’appliquer";
+    reason_never_started: "the container never started", "le conteneur n’a jamais démarré";
+    reason_maturing: "left to mature", "laissée mûrir";
+    reason_found_on_request: "found at your request", "trouvée à ta demande";
+    reason_interrupted: "interrupted, then repaired", "interrompue, puis réparée";
+    reason_not_waiting: "this update is no longer waiting", "cette mise à jour n’attend plus";
+    reason_changed_since: "the service changed since the check", "le service a changé depuis la vérification";
+    reason_excluded: "service excluded from updates", "service exclu des mises à jour";
+    reason_shutting_down: "Dozy is restarting, try again in a moment", "Dozy redémarre, réessaie dans un instant";
+    reason_asked: "at your request", "à ta demande";
+    reason_failed: "failed", "échec";
+
+    // Notifications (ntfy and Web Push share these).
+    notify_update_failed_title: "Dozy: an update failed", "Dozy : une mise à jour a échoué";
+    notify_previous_restored: "The previous image is back.", "L’ancienne image est remise.";
+    notify_restart_failed: "Restarting it failed: check the service now.", "La remise en route a échoué : vérifie le service maintenant.";
+    notify_not_undone_page: "Nothing was undone: \"Back to the previous version\" is on the page.", "Rien n’a été annulé : « Revenir à la version précédente » est sur la page.";
+    notify_not_undone_gone: "Nothing was undone, and the previous image is gone.", "Rien n’a été annulé, et l’ancienne image n’est plus là.";
+    notify_backup_incomplete_title: "Dozy: incomplete backup", "Dozy : sauvegarde incomplète";
+    notify_backup_incomplete: "{name}: its backup is done and the update follows, but the job reported an error elsewhere. The detail is in Dozy's log.", "{name} : sa sauvegarde est faite et la mise à jour suit, mais la tâche a signalé une erreur ailleurs. Le détail est dans le journal de Dozy.";
+    notify_deploy_no_change_title: "Dozy: deployment with no effect", "Dozy : déploiement sans effet";
+    notify_deploy_no_change: "{name}: no image changed.", "{name} : aucune image n’a changé.";
+    notify_deploy_ok_title: "Dozy: deployment succeeded", "Dozy : déploiement réussi";
+    notify_deploy_ok: "{name} is healthy.", "{name} est en santé.";
+    notify_deploy_failed_title: "Dozy: deployment failed", "Dozy : déploiement en échec";
+    notify_push_failed: "push: {n} failed", "push : {n} en échec";
+    push_test_title: "Dozy: test notification", "Dozy : notification de test";
+    push_test_body: "Notifications work on this device.", "Les notifications fonctionnent sur cet appareil.";
+
+    // The daily digest.
+    digest_waiting_title: "Dozy: {n} waiting", "Dozy : {n} en attente";
+    digest_nothing_title: "Dozy: nothing to settle", "Dozy : rien à régler";
+    digest_one_failed_title: "Dozy: 1 failure", "Dozy : 1 échec";
+    digest_failed_title: "Dozy: {n} failures", "Dozy : {n} échecs";
+    digest_none: "No updates since yesterday.", "Aucune mise à jour depuis hier.";
+    digest_counts: "{total} update(s): {ok} healthy, {untested} untested, {watching} under watch, {failed} failed, {waiting} waiting.", "{total} mise(s) à jour : {ok} saine(s), {untested} non testée(s), {watching} sous surveillance, {failed} en échec, {waiting} en attente.";
+    digest_rolled_back: ", previous image restored", ", ancienne image remise";
+    digest_waiting_line: "waiting ({reason})", "en attente ({reason})";
+    digest_no_notes: "no notes found", "aucune note trouvée";
+    digest_more: "… and {n} more.", "… et {n} autre(s).";
+    digest_no_summary: "Summary unavailable for {n} update(s).", "Résumé indisponible pour {n} mise(s) à jour.";
+    digest_new_versions: "New versions (to change in the compose file): {list}", "Nouvelles versions (à changer dans le compose) : {list}";
+    digest_major: " (major)", " (majeure)";
+    digest_failed_deploys: "{n} failed deployment(s).", "{n} déploiement(s) en échec.";
+
+    // API errors shown in the interface.
+    api_page_unavailable: "Page unavailable. See Dozy's log.", "Page indisponible. Voir le journal de Dozy.";
+    api_reload: "Reload the page, then try again.", "Recharge la page puis recommence.";
+    api_login_proxy: "Log in through the reverse proxy.", "Connecte-toi via le reverse proxy.";
+    api_unknown_update: "Unknown update.", "Mise à jour inconnue.";
+    api_unknown_service: "Unknown service.", "Service inconnu.";
+    api_notes_source: "The notes source is written owner/repo.", "La source des notes s’écrit owner/repo.";
+    api_notifications_unavailable: "Notifications unavailable.", "Notifications indisponibles.";
+    api_invalid_subscription: "Invalid notification subscription.", "Abonnement aux notifications invalide.";
+    api_cannot_save_device: "Could not register this device.", "Impossible d’enregistrer cet appareil.";
+    api_cannot_remove_device: "Could not remove this device.", "Impossible de retirer cet appareil.";
+    api_notification_failed: "Sending the notification failed.", "L’envoi de la notification a échoué.";
+    api_address_scheme: "The address must start with http:// or https://.", "L’adresse doit commencer par http:// ou https://.";
+    api_address_changed: "The address changed: enter the key again.", "L’adresse a changé : saisis la clé de nouveau.";
+    check_nothing_new: "nothing new", "rien de nouveau";
+    check_failed: "failed: {error}", "échec : {error}";
+    offline: "Dozy is offline.", "Dozy est hors ligne.";
+
+    // Errors from actions, shown on the update or service page.
+    err_service_not_in_docker: "Service not found in Docker.", "Service introuvable dans Docker.";
+    err_service_ignored: "Service ignored by the configuration.", "Service ignoré par la configuration.";
+    err_no_tag_to_change: "The current image has no tag to change.", "L’image actuelle n’a pas de tag à changer.";
+    err_no_newer_known: "No newer version known for {key}.", "Aucune nouvelle version connue pour {key}.";
+    err_invalid_tag: "Invalid tag: {tag}", "Tag invalide : {tag}";
+    err_already_tag: "The service already uses tag {tag}.", "Le service utilise déjà le tag {tag}.";
+    err_compose_declares: "The compose file declares {declared} instead of {expected}.", "Le fichier compose déclare {declared} au lieu de {expected}.";
+    err_no_declared_image: "Service with no image declared in the compose file.", "Service sans image déclarée dans le fichier compose.";
+    err_pull_failed: "Downloading {image} failed", "Téléchargement de {image} impossible";
+    err_read_compose_config: "reading the compose configuration", "lecture de la configuration compose";
+    err_current_image: "current image", "image actuelle";
+    err_no_update: "no update {id}", "aucune mise à jour {id}";
+    err_cannot_roll_back: "update {id} cannot be rolled back (it is {status})", "la mise à jour {id} ne peut pas être annulée (elle est {status})";
+    err_no_container: "{key} has no container", "{key} n’a pas de conteneur";
+    err_no_longer_runs: "{key} no longer runs that image", "{key} ne roule plus cette image";
+    err_previous_gone: "the previous image is gone", "l’ancienne image n’est plus là";
+    err_no_service: "no service {key}", "aucun service {key}";
+    err_update_is: "update {id} is {status}", "la mise à jour {id} est {status}";
+    err_unknown_webhook: "unknown webhook", "webhook inconnu";
+    err_not_healthy: "not healthy after 3 minutes: {services}", "pas en santé après 3 minutes : {services}";
+    err_not_running: "the service is not running", "le service ne roule pas";
+    err_nothing_recorded: "nothing recorded about this service", "rien d’enregistré sur ce service";
+    err_check_running: "a check is already running", "une vérification roule déjà";
+    err_webhook_waits: "{name}: a newer image waits for its webhook", "{name} : une image plus récente attend son webhook";
+    err_webhook_caught_up: "{name}: missed webhook caught up, {outcome}", "{name} : webhook manqué rattrapé, {outcome}";
+    err_running_image: "running image", "image en cours";
+    err_no_backup_command: "no backup_command configured", "aucun backup_command configuré";
+    err_backup_timeout: "the backup did not finish in time", "la sauvegarde n’a pas fini à temps";
+    err_backup_exited: "backup exited with {status}: {output}", "la sauvegarde s’est terminée avec {status} : {output}";
+    err_backup_command_empty: "backup_command is empty", "backup_command est vide";
+
+    // Compose file editing.
+    err_yaml_string: "invalid YAML string", "chaîne YAML invalide";
+    err_unclosed_quote: "unclosed quote in the compose file", "guillemet non fermé dans le fichier compose";
+    err_unexpected_after_image: "unexpected text after the image in the compose file", "texte inattendu après l’image dans le fichier compose";
+    err_no_services_section: "services section not found in the compose file", "section services introuvable dans le fichier compose";
+    err_service_twice: "service {service} declared twice in the compose file", "service {service} déclaré deux fois dans le fichier compose";
+    err_several_image_keys: "several image keys in service {service}", "plusieurs clés image dans le service {service}";
+    err_service_no_image: "service {service} with no image in the compose file", "service {service} sans image dans le fichier compose";
+    err_service_no_image_files: "service {service} with no image in the compose files", "service {service} sans image dans les fichiers compose";
+    err_invalid_image_ref: "invalid image reference", "référence d’image invalide";
+    err_reading: "reading {path}", "lecture de {path}";
+    err_writing: "writing {path}", "écriture de {path}";
+    err_replacing: "replacing {path}", "remplacement de {path}";
+    err_no_compose_file: "no compose file known for this project", "aucun fichier compose connu pour ce projet";
+    err_file_declares: "{path} declares {declared} instead of {expected}", "{path} déclare {declared} au lieu de {expected}";
+    err_compose_refused: "the compose file was changed but Docker Compose refuses it; putting it back failed: {error}", "le fichier compose a été modifié mais Docker Compose le refuse ; remise en place impossible : {error}";
+    err_compose_restored: "the compose file was put back: Docker Compose does not declare {image} for {service}", "le fichier compose a été remis en place : Docker Compose ne déclare pas {image} pour {service}";
+
+    // Summaries and the summarizer.
+    rebuild_summary: "Image rebuild: the application stays on {version}, only the packaging changes.", "Reconstruction de l’image : l’application reste en {version}, seul l’emballage change.";
+    err_no_summarizer: "no summarizer configured", "aucun résumeur configuré";
+    err_model_answered: "the model API answered {status}", "l’API du modèle a répondu {status}";
+    err_model_refused: "the model API refused the request", "l’API du modèle a refusé la requête";
+    err_plain_http_key: "refusing to send the API key over plain http to a public address", "refus d’envoyer la clé API en http clair à une adresse publique";
+    err_opencode_timeout: "opencode did not answer in time", "opencode n’a pas répondu à temps";
+    err_opencode_no_text: "opencode returned no text (exit {code})", "opencode n’a retourné aucun texte (sortie {code})";
+    err_opencode_tools: "opencode offers tools ({tools}): summarizer disabled", "opencode offre des outils ({tools}) : résumeur désactivé";
+    err_opencode_self_test: "tool self-test: opencode never reached the check provider", "auto-test d’outils : opencode n’a jamais atteint le fournisseur de vérification";
+
+    // Configuration validation, shown when saving settings.
+    err_bad_duration: "bad duration `{text}`", "durée invalide `{text}`";
+    err_bad_duration_unit: "bad duration `{text}`: use s, m, h or d", "durée invalide `{text}` : utilise s, m, h ou d";
+    err_probe_http: "probe must be an http address", "probe doit être une adresse http";
+    err_backup_dir_missing: "a service declares `backup` but `backup_dir` is not set", "un service déclare `backup` mais `backup_dir` n’est pas réglé";
+    err_checkpoints: "checkpoints must be a non-empty increasing list", "checkpoints doit être une liste croissante non vide";
+    err_listen_auth: "a non-loopback listen address requires both auth_header and proxy_secret", "une adresse d’écoute non-loopback exige auth_header et proxy_secret";
+    err_model_required: "brain.toml: `model` is required", "brain.toml : `model` est requis";
+    err_base_url_required: "brain.toml: `base_url` is required for the openai backend", "brain.toml : `base_url` est requis pour le backend openai";
+
+    // Command line.
+    cli_no_notes: "no notes found", "aucune note trouvée";
+    cli_status: "{services} services, {watching} under watch", "{services} services, {watching} sous surveillance";
+    cli_answered: "answered in {seconds} s", "répondu en {seconds} s";
+    cli_risk_summary: "risk: {risk}\nsummary: {summary}\nquotes: {quotes}", "risque : {risk}\nrésumé : {summary}\ncitations : {quotes}";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn placeholders(text: &str) -> Vec<&str> {
+        let mut found = Vec::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            let Some(close) = rest[open..].find('}') else { break };
+            found.push(&rest[open + 1..open + close]);
+            rest = &rest[open + close + 1..];
+        }
+        found.sort_unstable();
+        found
+    }
+
+    #[test]
+    fn english_and_french_have_the_same_placeholders_and_no_empty_string() {
+        assert!(pairs().len() > 100);
+        for (name, en, fr) in pairs() {
+            assert!(!en.trim().is_empty() && !fr.trim().is_empty(), "{name} is empty");
+            assert_eq!(placeholders(en), placeholders(fr), "{name} placeholders differ");
+        }
+    }
+
+    #[test]
+    fn unknown_languages_fall_back_to_english_and_fill_works() {
+        assert_eq!(strings("de").digest_none, EN.digest_none);
+        assert_eq!(strings("fr").digest_none, FR.digest_none);
+        assert_eq!(fill(EN.digest_failed_title, &[("n", "3".into())]), "Dozy: 3 failures");
+        assert_eq!(fill(FR.digest_failed_title, &[("n", "3".into())]), "Dozy : 3 échecs");
+    }
+}

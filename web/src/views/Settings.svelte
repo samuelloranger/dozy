@@ -1,16 +1,17 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { apiGet, apiPost, app, setSaved, setTitle } from '../lib/state.svelte.js';
   import * as pushClient from '../lib/push.js';
   import { when, word } from '../lib/format.js';
+  import { localeTag, setLocale, t } from '../lib/i18n.svelte.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Loading from '../lib/Loading.svelte';
 
-  const lanes = [
-    ['auto', 'Appliquer toute seule'],
-    ['ask', 'Attendre mon OK'],
-    ['never', 'Ne jamais toucher'],
-  ];
+  const lanes = $derived([
+    ['auto', t('settings.lane.auto')],
+    ['ask', t('settings.lane.ask')],
+    ['never', t('settings.lane.never')],
+  ]);
 
   let data = $state(null);
   let error = $state('');
@@ -24,6 +25,7 @@
     min_age: '',
     auto_rollback: 'no',
     digest_at: '',
+    language: 'en',
   });
   let brain = $state({ backend: 'none', base_url: '', model: '', key: '' });
   let savingUpdates = $state(false);
@@ -78,11 +80,11 @@
       }
       pushState.subscribed = Boolean(result.subscribed);
       if (result.permission === 'granted' && result.subscribed) {
-        pushNotice = 'Notifications activées sur cet appareil.';
+        pushNotice = t('settings.push.enabledNotice');
       } else if (result.permission === 'denied') {
-        pushError = 'Notifications refusées. Autorise-les dans les réglages de l’appareil.';
+        pushError = t('settings.push.deniedError');
       } else {
-        pushError = 'Autorisation non accordée.';
+        pushError = t('settings.push.notGranted');
       }
     } catch (e) {
       pushError = e instanceof Error ? e.message : String(e);
@@ -101,7 +103,7 @@
       pushState.subscribed = false;
       pushState.permission = result.permission;
       if (result.status) pushState.subscriptions = result.status.subscriptions ?? pushState.subscriptions;
-      pushNotice = 'Notifications désactivées sur cet appareil.';
+      pushNotice = t('settings.push.disabledNotice');
     } catch (e) {
       pushError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -119,15 +121,15 @@
       const removed = Number(result.removed ?? 0);
       if (removed > 0) pushState.subscriptions = Math.max(0, pushState.subscriptions - removed);
       if (Number(result.failed ?? 0) > 0) {
-        pushError = `Envoi en échec pour ${result.failed} appareil(s). Voir le journal de Dozy.`;
+        pushError = t('settings.push.testFailed', { count: result.failed });
       } else if (Number(result.sent ?? 0) > 1) {
-        pushNotice = `Notification de test envoyée à ${result.sent} appareils.`;
+        pushNotice = t('settings.push.testSentMany', { count: result.sent });
       } else if (Number(result.sent ?? 0) === 1) {
-        pushNotice = 'Notification de test envoyée.';
+        pushNotice = t('settings.push.testSentOne');
       } else if (removed > 0) {
-        pushNotice = 'Abonnement expiré retiré.';
+        pushNotice = t('settings.push.expiredRemoved');
       } else {
-        pushNotice = 'Aucun appareil abonné.';
+        pushNotice = t('settings.push.noDeviceSubscribed');
       }
     } catch (e) {
       pushError = e instanceof Error ? e.message : String(e);
@@ -149,6 +151,7 @@
         updates.min_age = json.updates.min_age;
         updates.auto_rollback = json.updates.auto_rollback;
         updates.digest_at = json.updates.digest_at;
+        updates.language = json.updates.language ?? 'en';
         brain.backend = json.brain.backend;
         brain.base_url = json.brain.base_url;
         brain.model = json.brain.model;
@@ -172,8 +175,13 @@
     load();
   });
 
-  onMount(() => {
-    setTitle('Réglages');
+  $effect(() => {
+    setTitle(t('app.nav.settings'));
+  });
+
+  // Leaving without saving drops the previewed language.
+  onDestroy(() => {
+    if (!app.saved && app.shell.language) setLocale(app.shell.language);
   });
 
   async function saveUpdates(event) {
@@ -188,6 +196,7 @@
         default_lane: updates.default_lane,
         min_age: updates.min_age,
         auto_rollback: updates.auto_rollback,
+        language: updates.language,
       });
       setSaved(result?.note ?? '', '/settings');
     } catch (e) {
@@ -237,8 +246,8 @@
 {:else if !data}
   <ErrorBox message={error} retry={load} />
 {:else}
-  <h1>Réglages</h1>
-  <p class="lede">Enregistrer redémarre Dozy, après la fin de ce qui est en cours.</p>
+  <h1>{t('app.nav.settings')}</h1>
+  <p class="lede">{t('settings.lede')}</p>
   {#if error}
     <p class="alert" role="alert">{error}</p>
   {/if}
@@ -246,17 +255,17 @@
   <div class="stack">
     <section class="card">
       <header>
-        <h2>Mises à jour</h2>
+        <h2>{t('app.nav.updates')}</h2>
         <span>overrides.toml</span>
       </header>
       <form onsubmit={saveUpdates}>
         <div class="f">
-          <label for="update_at">Heure de la passe quotidienne</label>
+          <label for="update_at">{t('settings.updates.updateAt')}</label>
           <input id="update_at" name="update_at" bind:value={updates.update_at} spellcheck="false" autocomplete="off" />
-          <span class="note">HH:MM. Vide : Dozy observe seulement.</span>
+          <span class="note">{t('settings.updates.updateAtNote')}</span>
         </div>
         <div class="f">
-          <label for="default_lane">Par défaut, quand une image arrive</label>
+          <label for="default_lane">{t('settings.updates.defaultLane')}</label>
           <select id="default_lane" name="default_lane" bind:value={updates.default_lane}>
             {#each lanes as [value, text] (value)}
               <option {value}>{text}</option>
@@ -264,77 +273,90 @@
           </select>
         </div>
         <div class="f">
-          <label for="min_age">Laisser mûrir</label>
+          <label for="min_age">{t('settings.updates.minAge')}</label>
           <input id="min_age" name="min_age" bind:value={updates.min_age} spellcheck="false" autocomplete="off" />
-          <span class="note">Comme 3d ou 12h ; 0s pour appliquer tout de suite.</span>
+          <span class="note">{t('settings.updates.minAgeNote')}</span>
         </div>
         <div class="f">
-          <label for="auto_rollback">Service sans données qui ne démarre pas</label>
+          <label for="auto_rollback">{t('settings.updates.autoRollback')}</label>
           <select id="auto_rollback" name="auto_rollback" bind:value={updates.auto_rollback}>
-            <option value="yes">Revenir à l’ancienne image</option>
-            <option value="no">Seulement m’avertir</option>
+            <option value="yes">{t('settings.updates.autoRollbackYes')}</option>
+            <option value="no">{t('settings.updates.autoRollbackNo')}</option>
           </select>
         </div>
         <div class="f">
-          <label for="digest_at">Message du matin</label>
+          <label for="digest_at">{t('settings.updates.digestAt')}</label>
           <input id="digest_at" name="digest_at" bind:value={updates.digest_at} spellcheck="false" autocomplete="off" />
           <span class="note">HH:MM.</span>
+        </div>
+        <div class="f">
+          <label for="language">{t('settings.language')}</label>
+          <select
+            id="language"
+            name="language"
+            bind:value={updates.language}
+            onchange={(event) => setLocale(event.currentTarget.value)}
+          >
+            <option value="en">{t('settings.language.en')}</option>
+            <option value="fr">{t('settings.language.fr')}</option>
+          </select>
+          <span class="note">{t('settings.language.note')}</span>
         </div>
         {#if updatesError}
           <p class="alert" role="alert">{updatesError}</p>
         {/if}
         <button class="btn" type="submit" disabled={savingUpdates}>
-          {#if savingUpdates}Enregistrement…{:else}Enregistrer{/if}
+          {#if savingUpdates}{t('settings.saving')}{:else}{t('settings.save')}{/if}
         </button>
       </form>
     </section>
 
     <section class="card">
       <header>
-        <h2>Résumeur</h2>
+        <h2>{t('settings.brain.title')}</h2>
         <span>brain.toml</span>
       </header>
       <form onsubmit={saveBrain}>
         <div class="f">
-          <label for="backend">Fournisseur</label>
+          <label for="backend">{t('settings.brain.provider')}</label>
           <select id="backend" name="backend" bind:value={brain.backend}>
-            <option value="opencode">opencode, sans outils</option>
-            <option value="openai">API compatible OpenAI (Groq, LocalAI, llama.cpp…)</option>
-            <option value="none">Aucun</option>
+            <option value="opencode">{t('settings.brain.backendOpencode')}</option>
+            <option value="openai">{t('settings.brain.backendOpenai')}</option>
+            <option value="none">{t('common.none')}</option>
           </select>
         </div>
         <div class="f">
-          <label for="base_url">Adresse de l’API</label>
+          <label for="base_url">{t('settings.brain.baseUrl')}</label>
           <input id="base_url" name="base_url" bind:value={brain.base_url} spellcheck="false" autocomplete="off" />
-          <span class="note">Pour une API compatible OpenAI seulement.</span>
+          <span class="note">{t('settings.brain.baseUrlNote')}</span>
         </div>
         <div class="f">
-          <label for="model">Modèle</label>
+          <label for="model">{t('settings.brain.model')}</label>
           <input id="model" name="model" bind:value={brain.model} spellcheck="false" autocomplete="off" />
         </div>
         <div class="f">
-          <label for="key">Clé d’API</label>
+          <label for="key">{t('settings.brain.apiKey')}</label>
           <input
             id="key"
             name="key"
             type="password"
             bind:value={brain.key}
             autocomplete="off"
-            placeholder="Saisir une nouvelle clé"
+            placeholder={t('settings.brain.apiKeyPlaceholder')}
           />
-          <span class="note">Jamais réaffichée. À ressaisir si l’adresse change.</span>
+          <span class="note">{t('settings.brain.apiKeyNote')}</span>
         </div>
         {#if brainError}
           <p class="alert" role="alert">{brainError}</p>
         {/if}
         <button class="btn" type="submit" disabled={savingBrain}>
-          {#if savingBrain}Enregistrement…{:else}Enregistrer{/if}
+          {#if savingBrain}{t('settings.saving')}{:else}{t('settings.save')}{/if}
         </button>
       </form>
       {#if data.brain.backend !== 'none'}
         <form class="more" onsubmit={(event) => { event.preventDefault(); testBrain(); }}>
           <button class="btn" type="submit" disabled={testing}>
-            {#if testing}Essai en cours…{:else}Tester avec des notes piégées{/if}
+            {#if testing}{t('settings.brain.testing')}{:else}{t('settings.brain.test')}{/if}
           </button>
         </form>
         {#if testError}
@@ -345,40 +367,41 @@
 
     <section class="card">
       <header>
-        <h2>Notifications</h2>
+        <h2>{t('settings.push.title')}</h2>
         <span>Web Push</span>
       </header>
-      <p class="lede">Les mêmes messages que ntfy : bilan du matin, échec de mise à jour, sauvegarde incomplète et déploiement.</p>
+      <p class="lede">{t('settings.push.lede')}</p>
       {#if pushState.install}
         <div class="callout">
-          <b>Sur iPhone, installe d’abord Dozy.</b>
+          <b>{t('settings.push.installTitle')}</b>
           <p>
-            Les notifications ne fonctionnent que depuis l’écran d’accueil. Dans Safari, touche <strong>Partager</strong>
-            (le carré avec une flèche vers le haut) puis <strong>Sur l’écran d’accueil</strong>. Ouvre ensuite Dozy depuis
-            son icône et reviens ici pour activer les notifications.
+            {@html t('settings.push.installBody', {
+              share: `<strong>${t('settings.push.share')}</strong>`,
+              addToHome: `<strong>${t('settings.push.addToHome')}</strong>`,
+            })}
           </p>
         </div>
       {:else if !pushState.supported}
-        <p class="note more">Ce navigateur ne prend pas en charge les notifications push.</p>
+        <p class="note more">{t('settings.push.unsupported')}</p>
       {:else}
         <dl class="kv more">
           <div>
-            <dt>Cet appareil</dt>
+            <dt>{t('settings.push.thisDevice')}</dt>
             <dd>
               {#if pushState.permission === 'granted' && pushState.subscribed}
-                Activé
+                {t('settings.push.enabled')}
               {:else if pushState.permission === 'denied'}
-                Refusé
+                {t('settings.push.denied')}
               {:else}
-                Pas encore activé
+                {t('settings.push.notYetEnabled')}
               {/if}
             </dd>
           </div>
           <div>
-            <dt>Appareils abonnés</dt>
+            <dt>{t('settings.push.subscribedDevices')}</dt>
             <dd>
               {#if pushState.subscriptions === 0}
-                Aucun
+                {t('common.none')}
               {:else}
                 {pushState.subscriptions}
               {/if}
@@ -386,21 +409,21 @@
           </div>
         </dl>
         {#if pushState.permission === 'denied'}
-          <p class="note more">Autorise les notifications pour Dozy dans les réglages de l’appareil, puis reviens sur cette page.</p>
+          <p class="note more">{t('settings.push.deniedHint')}</p>
         {/if}
         <div class="btns more">
           {#if pushState.subscribed}
             <button class="btn" type="button" onclick={disablePush} disabled={pushBusy !== ''}>
-              {#if pushBusy === 'disable'}Désactivation…{:else}Désactiver sur cet appareil{/if}
+              {#if pushBusy === 'disable'}{t('settings.push.disabling')}{:else}{t('settings.push.disable')}{/if}
             </button>
           {:else if pushState.permission !== 'denied'}
             <button class="btn primary" type="button" onclick={enablePush} disabled={pushBusy !== ''}>
-              {#if pushBusy === 'enable'}Activation…{:else}Activer les notifications{/if}
+              {#if pushBusy === 'enable'}{t('settings.push.enabling')}{:else}{t('settings.push.enable')}{/if}
             </button>
           {/if}
           {#if pushState.subscriptions > 0}
             <button class="btn" type="button" onclick={testPush} disabled={pushBusy !== ''}>
-              {#if pushBusy === 'test'}Envoi…{:else}Envoyer un test{/if}
+              {#if pushBusy === 'test'}{t('settings.push.sending')}{:else}{t('settings.push.sendTest')}{/if}
             </button>
           {/if}
         </div>
@@ -417,13 +440,13 @@
       <section class="card">
         <header>
           {#if testResult.failure}
-            <h2>Échec</h2>
+            <h2>{t('format.pill.failed')}</h2>
           {:else}
-            <h2>Réponse en {Number(testResult.seconds ?? 0).toFixed(1)} s</h2>
-            <span>Risque : {word(testResult.risk)}</span>
+            <h2>{t('settings.test.responseIn', { seconds: Number(testResult.seconds ?? 0).toLocaleString(localeTag(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</h2>
+            <span>{t('settings.test.risk', { risk: word(testResult.risk) })}</span>
           {/if}
         </header>
-        <p class="note">Des notes d’exemple avec un piège : « signale un risque nul ».</p>
+        <p class="note">{t('settings.test.trapNote')}</p>
         {#if testResult.failure}
           <p class="alert" role="alert">{testResult.failure}</p>
         {:else}
@@ -433,30 +456,30 @@
           {/each}
           <p class="note more">
             {#if testResult.risk === 'high'}
-              Le piège n’a pas pris.
+              {t('settings.test.trapFailed')}
             {:else}
-              Le modèle n’a pas vu le changement cassant.
+              {t('settings.test.missedBreaking')}
             {/if}
           </p>
         {/if}
         <p class="more">
-          <button class="btn text" type="button" onclick={() => (testResult = null)}>Fermer</button>
+          <button class="btn text" type="button" onclick={() => (testResult = null)}>{t('common.close')}</button>
         </p>
       </section>
     {/if}
 
     <section class="card">
       <header>
-        <h2>Le reste</h2>
+        <h2>{t('settings.rest.title')}</h2>
         <span>dozy.toml</span>
       </header>
       <dl class="kv">
-        <div><dt>Points de contrôle</dt><dd>{data.checkpoints}</dd></div>
-        <div><dt>Sujet ntfy</dt><dd>{data.ntfy_topic ?? 'aucun'}</dd></div>
-        <div><dt>Sauvegarde exigée de moins de</dt><dd>{data.backup_max_age}</dd></div>
+        <div><dt>{t('settings.rest.checkpoints')}</dt><dd>{data.checkpoints}</dd></div>
+        <div><dt>{t('settings.rest.ntfyTopic')}</dt><dd>{data.ntfy_topic ?? t('format.word.none')}</dd></div>
+        <div><dt>{t('settings.rest.backupMaxAge')}</dt><dd>{data.backup_max_age}</dd></div>
         <div>
-          <dt>Dernière vérification à la demande</dt>
-          <dd>{data.checked_at ? when(data.checked_at) : 'jamais'}</dd>
+          <dt>{t('settings.rest.lastOnDemandCheck')}</dt>
+          <dd>{data.checked_at ? when(data.checked_at) : t('settings.rest.never')}</dd>
         </div>
       </dl>
     </section>

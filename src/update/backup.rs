@@ -2,6 +2,7 @@
 
 use super::apply::{apply, waiting};
 use super::backup_fresh;
+use crate::i18n::{fill, s};
 use crate::{App, notify};
 use anyhow::{Context, Result, bail};
 use std::process::Stdio;
@@ -33,7 +34,7 @@ async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
     // One backup at a time: whoever waited may find the dump already made.
     let _one = app.backup_run.lock().await;
     if !backup_fresh(app, &u.key) {
-        let command = app.config.backup_command.as_deref().context("no backup_command configured")?;
+        let command = app.config.backup_command.as_deref().context(s().err_no_backup_command)?;
         if let Err(e) = take_backup(command, Duration::from_secs(1800)).await {
             // The job may cover many services: what counts is the dump of this one.
             if !backup_fresh(app, &u.key) {
@@ -52,14 +53,14 @@ async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
 
 /// The owner's backup job. Its output goes to the journal only when it fails.
 async fn take_backup(command: &[String], limit: Duration) -> Result<()> {
-    let [program, args @ ..] = command else { bail!("backup_command is empty") };
+    let [program, args @ ..] = command else { bail!("{}", s().err_backup_command_empty) };
     let child = tokio::process::Command::new(program).args(args).stdin(Stdio::null()).kill_on_drop(true).output();
-    let out = tokio::time::timeout(limit, child).await.context("the backup did not finish in time")??;
+    let out = tokio::time::timeout(limit, child).await.context(s().err_backup_timeout)??;
     if !out.status.success() {
         let all = [out.stdout, out.stderr].concat();
         let text = String::from_utf8_lossy(&all);
         let tail: Vec<&str> = text.trim().lines().rev().take(8).collect();
-        bail!("backup exited with {}: {}", out.status, tail.into_iter().rev().collect::<Vec<_>>().join(" / "));
+        bail!("{}", fill(s().err_backup_exited, &[("status", out.status.to_string()), ("output", tail.into_iter().rev().collect::<Vec<_>>().join(" / "))]));
     }
     Ok(())
 }

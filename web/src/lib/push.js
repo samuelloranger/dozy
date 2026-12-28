@@ -1,5 +1,6 @@
 // Web Push from the settings page: permission, subscription and the server's device list.
 import { apiGet, apiPost } from './state.svelte.js';
+import { t } from './i18n.svelte.js';
 
 const STANDALONE = '(display-mode: standalone)';
 
@@ -55,7 +56,7 @@ async function device() {
 
 async function subscribeWithKey(key) {
   const reg = await registration();
-  if (!reg) throw new Error('Le service worker de Dozy n’est pas disponible.');
+  if (!reg) throw new Error(t('settings.push.error.noServiceWorker'));
   let subscription = await reg.pushManager.getSubscription();
   if (subscription?.options?.applicationServerKey && !sameKey(subscription.options.applicationServerKey, key)) {
     await subscription.unsubscribe();
@@ -70,7 +71,7 @@ async function subscribeWithKey(key) {
 async function postSubscription(subscription) {
   const json = subscription.toJSON();
   if (!json?.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-    throw new Error('Le navigateur n’a pas fourni de clés d’abonnement.');
+    throw new Error(t('settings.push.error.noKeys'));
   }
   return apiPost('/api/push/subscribe', {
     endpoint: json.endpoint,

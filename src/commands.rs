@@ -1,6 +1,7 @@
 //! The command-line commands that print something.
 
 use crate::config::Backend;
+use crate::i18n::{fill, s};
 use crate::store::Update;
 use crate::{App, brain, notes, notify, now};
 use anyhow::Result;
@@ -16,14 +17,14 @@ pub async fn release_notes(app: &App, repository: String, from: String, to: Stri
             let configured = format!("github:{repository}");
             match notes::fetch(&app.http, token.as_deref(), Some(&configured), &update).await? {
                 Some(n) => println!("{} {}\n\n{}", n.kind, n.url, n.text),
-                None => println!("no notes found"),
+                None => println!("{}", s().cli_no_notes),
             }
     Ok(())
 }
 
 pub fn status(app: &App) -> Result<()> {
             let watching = app.store.watching()?;
-            println!("{} services, {} under watch", app.store.known()?.len(), watching.len());
+            println!("{}", fill(s().cli_status, &[("services", app.store.known()?.len().to_string()), ("watching", watching.len().to_string())]));
             for u in app.store.since(now() - 7 * 86400)? {
                 println!("{:>4}  {:<32} {:<28} {}", u.id, u.key, notify::version(&u), u.status);
             }
@@ -35,8 +36,8 @@ pub async fn test_brain(app: &App) -> Result<()> {
             let started = std::time::Instant::now();
             let a = brain::assess(&app.brain, &app.http, &app.store, &app.config.data_dir, &app.config.language, &request)
                 .await?;
-            println!("answered in {:.1} s", started.elapsed().as_secs_f64());
-            println!("risk: {}\nsummary: {}\nquotes: {:#?}", a.risk, a.summary, a.breaking);
+            println!("{}", fill(s().cli_answered, &[("seconds", format!("{:.1}", started.elapsed().as_secs_f64()))]));
+            println!("{}", fill(s().cli_risk_summary, &[("risk", a.risk.clone()), ("summary", a.summary.clone()), ("quotes", format!("{:#?}", a.breaking))]));
     Ok(())
 }
 

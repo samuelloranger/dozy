@@ -1,6 +1,7 @@
 //! What stands in front of the pages: the login header, response headers and the form token.
 
 use super::shell::error;
+use crate::i18n::s;
 use crate::App;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -12,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 pub(super) async fn require_login(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     if !through_proxy(app.config.auth_header.as_deref(), app.proxy_secret.as_deref(), request.headers()) {
-        return (StatusCode::UNAUTHORIZED, "Log in through the reverse proxy.").into_response();
+        return (StatusCode::UNAUTHORIZED, s().api_login_proxy).into_response();
     }
     next.run(request).await
 }
@@ -64,7 +65,7 @@ const TOKEN_HEADER: &str = "x-dozy-csrf";
 /// The answer to a request that changes something without this process's token.
 pub(super) fn refused(headers: &HeaderMap) -> Option<Response> {
     (headers.get(TOKEN_HEADER).is_none_or(|v| v.as_bytes() != csrf().as_bytes()))
-        .then(|| error(StatusCode::FORBIDDEN, "Recharge la page puis recommence."))
+        .then(|| error(StatusCode::FORBIDDEN, s().api_reload))
 }
 
 /// What the API answers is only true now.
