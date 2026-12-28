@@ -11,15 +11,16 @@
   <a href="https://svelte.dev/"><img src="https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white" alt="Svelte 5" /></a>
   <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose" /></a>
   <img src="https://img.shields.io/badge/self--hosted-homelab-52796F" alt="Self-hosted homelab app" />
+  <a href="https://buymeacoffee.com/samlo122"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy me a coffee" /></a>
 </p>
 
 Dozy watches Docker Compose services, finds new images, gathers release notes, and checks whether
 an update stayed healthy. It can apply safe updates on a schedule, wait for your approval, or leave
 the image untouched.
 
-![Dozy dashboard preview](docs/screenshots/dashboard.png)
+![Dozy dashboard in dark mode](docs/screenshots/dashboard-dark.png)
 
-<p align="center"><sub>Dashboard preview with sample data.</sub></p>
+<p align="center"><sub>Dashboard preview with sample data · <a href="docs/screenshots/dashboard.png">Light mode</a></sub></p>
 
 ## What it does
 
