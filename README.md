@@ -47,7 +47,7 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
 Linux only (Dozy drives the host's Docker CLI), amd64 or arm64:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/install.sh | sh
+curl -fsSL https://samlo.cloud/dozy/install.sh | sh
 mkdir -p ~/.config/dozy
 # copy examples/dozy.toml and examples/brain.toml there, set stacks_dir, then:
 dozy install service
