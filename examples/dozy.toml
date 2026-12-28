@@ -3,6 +3,7 @@ stacks_dir = "/srv/stacks"
 listen = "127.0.0.1:7430"
 digest_at = "07:30"
 language = "en"
+# A non-loopback listen address requires both auth_header and proxy_secret.
 # public_url = "https://dozy.example.net"
 # auth_header = "Remote-User"
 # With auth_header, also require a secret only the proxy knows, sent as X-Dozy-Proxy. Without it,

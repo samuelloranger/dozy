@@ -67,8 +67,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/apple-touch-icon.png", get(assets::apple_icon))
         .route("/assets/icons/{file}", get(assets::icon))
         .route("/assets/owl.svg", get(assets::owl))
-        // No login: the token is the credential, as it was for the tool Dozy replaces.
-        .route("/api/webhooks/trigger/{token}", post(machine::webhook))
+        // No login: the per-hook token arrives in a header and never appears in the URL.
+        .route("/api/webhooks/trigger/{name}", post(machine::webhook))
         .merge(pages)
         .layer(middleware::from_fn(security::security_headers))
         .with_state(app)
@@ -91,6 +91,6 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
         }
     };
     eprintln!("listening on {address}");
-    axum::serve(listener, router(app)).await?;
+    axum::serve(listener, router(app).into_make_service_with_connect_info::<std::net::SocketAddr>()).await?;
     Ok(())
 }

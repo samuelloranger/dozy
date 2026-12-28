@@ -8,8 +8,10 @@ pub use summarizer::{Backend, Brain};
 
 use crate::policy::Lane;
 use anyhow::{Context, Result, bail};
+use axum::http::HeaderName;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -105,6 +107,10 @@ impl Config {
         let mut table: toml::Table = toml::from_str(&text).context("parsing dozy.toml")?;
         merge(&mut table, overrides);
         let mut config: Config = table.try_into().context("parsing dozy.toml")?;
+        if let Some(header) = &config.auth_header {
+            HeaderName::from_bytes(header.as_bytes()).context("auth_header must be a valid HTTP header name")?;
+        }
+        validate_listener_security(&config.listen, config.auth_header.is_some(), config.proxy_secret.is_some())?;
         // An empty value from the settings page means "not set".
         config.update_at = config.update_at.filter(|v| !v.is_empty());
         for service in config.services.values_mut() {
@@ -150,6 +156,18 @@ impl Config {
     }
 }
 
+/// Without proxy authentication, only literal loopback IP addresses are safe listeners.
+fn loopback_listener(listen: &str) -> bool {
+    listen.parse::<SocketAddr>().is_ok_and(|address| address.ip().is_loopback())
+}
+
+fn validate_listener_security(listen: &str, has_auth_header: bool, has_proxy_secret: bool) -> Result<()> {
+    if !loopback_listener(listen) && (!has_auth_header || !has_proxy_secret) {
+        bail!("a non-loopback listen address requires both auth_header and proxy_secret");
+    }
+    Ok(())
+}
+
 fn read_table(path: &Path) -> Result<toml::Table> {
     match std::fs::read_to_string(path) {
         Ok(text) => toml::from_str(&text).with_context(|| format!("parsing {}", path.display())),
@@ -192,6 +210,16 @@ mod tests {
         assert_eq!(duration("10m").unwrap().as_secs(), 600);
         assert!(duration("10").is_err());
         assert!(duration("").is_err());
+    }
+
+    #[test]
+    fn non_loopback_listeners_require_both_proxy_auth_settings() {
+        assert!(validate_listener_security("127.0.0.1:7430", false, false).is_ok());
+        assert!(validate_listener_security("[::1]:7430", false, false).is_ok());
+        assert!(validate_listener_security("0.0.0.0:7430", true, false).is_err());
+        assert!(validate_listener_security("0.0.0.0:7430", false, true).is_err());
+        assert!(validate_listener_security("0.0.0.0:7430", true, true).is_ok());
+        assert!(validate_listener_security("localhost:7430", false, false).is_err());
     }
 
     #[test]

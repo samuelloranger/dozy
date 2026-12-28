@@ -77,6 +77,10 @@ const holds = async () => (await $`docker ps -a --filter label=dozy.hold=1 --for
 const url = (path: string) => `http://127.0.0.1:${PORT}${path}`;
 const read = async (path: string) => (await fetch(url(path))).json();
 const csrf = async () => (await read("/api/settings")).shell?.csrf ?? "";
+const trigger = (name: string, token: string) => fetch(url(`/api/webhooks/trigger/${name}`), {
+  method: "POST",
+  headers: { "x-dozy-token": token },
+});
 const post = (path: string, token?: string, body?: unknown) =>
   fetch(url(path), {
     method: "POST",
@@ -278,9 +282,11 @@ lane = "ask"
   check("health answers", (await fetch(url("/healthz"))).status === 200);
 
   // --- webhooks ---
-  check("unknown webhook token", (await post("/api/webhooks/trigger/arc_wh_nope")).status === 404);
-  check("webhook accepted", (await post(`/api/webhooks/trigger/${token}`)).status === 202);
-  await post(`/api/webhooks/trigger/${badToken}`);
+  check("unknown webhook name", (await trigger("missing", token)).status === 404);
+  check("webhook accepted", (await trigger("hook", token)).status === 202);
+  await trigger("badhook", badToken);
+  for (let attempt = 0; attempt < 7; attempt++) await trigger("missing", token);
+  check("webhook requests are rate limited by source", (await trigger("missing", token)).status === 429);
   await Bun.sleep(20_000);
   check("webhook deployed the new image", (await running("dozyhook", "web")).image === next.hooked);
   const { deploys } = await read("/api/updates");

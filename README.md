@@ -7,6 +7,8 @@
 <p align="center">Container updates, watched with one eye open.</p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/samuelloranger/dozy" alt="License: Apache-2.0" /></a>
+  <a href="https://github.com/samuelloranger/dozy/actions/workflows/ci.yml"><img src="https://github.com/samuelloranger/dozy/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white" alt="Rust 2024" /></a>
   <a href="https://svelte.dev/"><img src="https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white" alt="Svelte 5" /></a>
   <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose" /></a>
@@ -16,7 +18,8 @@
 
 Dozy watches Docker Compose services, finds new images, gathers release notes, and checks whether
 an update stayed healthy. It can apply safe updates on a schedule, wait for your approval, or leave
-the image untouched.
+the image untouched. Dozy is an update and deploy guardian, not a general Docker dashboard: it does
+not manage stacks, offer an interactive terminal, or operate across hosts.
 
 ![Dozy dashboard in dark mode](docs/screenshots/dashboard-dark.png)
 
@@ -124,9 +127,11 @@ project = "site"
 services = ["migrate", "web"]
 ```
 
-Send `POST /api/webhooks/trigger/<token>` to start the deploy and record its result. For ntfy,
-configure `[ntfy]` with `url` and `topic`, and keep its access token in an environment variable or a
-separate token file rather than in the TOML file.
+Send `POST /api/webhooks/trigger/<name>` with the token in the `X-Dozy-Token` header. Existing
+callers that put the token in the URL must move it to this header. The endpoint allows 10 requests
+per minute per source address and answers `429` while throttled. For ntfy, configure `[ntfy]` with
+`url` and `topic`, and keep its access token in an environment variable or a separate token file
+rather than in the TOML file.
 
 ## Summarizer
 
@@ -143,16 +148,25 @@ tools. Use `dozy test-brain` to send sample notes through the configured summari
 
 ## Web app and access
 
-The page is served by `dozy serve` on `127.0.0.1:7430` by default. To expose it through a reverse
-proxy, configure the proxy to authenticate users and set `auth_header` to the header it supplies.
-Set `proxy_secret` as well so containers cannot forge that login header; the proxy must add it as
+The page is served by `dozy serve` on `127.0.0.1:7430` by default. A non-loopback listener is
+refused unless both `auth_header` and `proxy_secret` are configured. To expose Dozy through a
+reverse proxy, configure the proxy to authenticate users and set `auth_header` to the header it
+supplies. Set `proxy_secret` so containers cannot forge that login header; the proxy must add it as
 `X-Dozy-Proxy`.
+
+For example, a LAN or wildcard listener needs both settings:
+
+```toml
+listen = "0.0.0.0:7430"
+auth_header = "Remote-User"
+proxy_secret = { token_file = "/etc/dozy/proxy-secret" }
+```
 
 The PWA install endpoints (`/manifest.webmanifest`, `/sw.js`, `/apple-touch-icon.png`,
 `/assets/icons/*`, and `/assets/owl.svg`) must pass through the proxy without its login redirect so
 browsers can install the app. Keep the web pages and other `/api/*` routes behind authentication.
-`/healthz` and `/api/webhooks/trigger/<token>` are public machine endpoints; use a strong webhook
-token and keep its SHA-256 digest in the configuration.
+`/healthz` is a public machine endpoint. The webhook endpoint is also public, but requires its
+configured token in `X-Dozy-Token` and is rate-limited.
 
 The PWA caches its app shell for offline display. Web Push works in supported browsers; on iPhone
 and iPad with iOS 16.4 or later, install Dozy from Safari with **Share → Add to Home Screen** first.
@@ -190,3 +204,7 @@ test containers will not interfere with other monitoring tools.
 
 The original [design notes](docs/specs/2026-12-22-dozy-design.md) are kept as project history;
 this README describes the current implementation.
+
+## License
+
+[Apache-2.0](LICENSE)
