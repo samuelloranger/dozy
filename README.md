@@ -6,9 +6,20 @@
 
 <p align="center">Container updates, watched with one eye open.</p>
 
+<p align="center">
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white" alt="Rust 2024" /></a>
+  <a href="https://svelte.dev/"><img src="https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white" alt="Svelte 5" /></a>
+  <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose" /></a>
+  <img src="https://img.shields.io/badge/self--hosted-homelab-52796F" alt="Self-hosted homelab app" />
+</p>
+
 Dozy watches Docker Compose services, finds new images, gathers release notes, and checks whether
 an update stayed healthy. It can apply safe updates on a schedule, wait for your approval, or leave
 the image untouched.
+
+![Dozy dashboard preview](docs/screenshots/dashboard.png)
+
+<p align="center"><sub>Dashboard preview with sample data.</sub></p>
 
 ## What it does
 
