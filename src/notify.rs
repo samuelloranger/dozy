@@ -292,3 +292,12 @@ mod tests {
         assert!(compose(&[], false).1.contains("No updates"));
     }
 }
+
+/// A newer Dozy exists. Notification only: applying waits for the owner's approval.
+pub async fn self_update_available(app: &App, tag: &str) -> Result<()> {
+    let message = fill(
+        s().notify_self_update,
+        &[("tag", tag.to_string()), ("current", crate::version::CURRENT.to_string())],
+    );
+    send(app, s().notify_self_update_title, &message, 3, "/settings").await
+}

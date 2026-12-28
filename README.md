@@ -44,37 +44,44 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
 
 ## Install
 
-Build from source with Rust, Bun, Docker Engine, and the Docker Compose plugin installed:
+Linux only (Dozy drives the host's Docker CLI), amd64 or arm64:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/install.sh | sh
+mkdir -p ~/.config/dozy
+# copy examples/dozy.toml and examples/brain.toml there, set stacks_dir, then:
+dozy install service
+```
+
+`install.sh` downloads the latest release, verifies its SHA-256 against `checksums.txt`, and
+installs to `~/.local/bin` (`DOZY_INSTALL_DIR` to change, `DOZY_VERSION=v0.2.0` to pin).
+`dozy install service` writes the systemd user unit itself (backing up a unit it did not
+write), enables and restarts it, and health-checks `/healthz`; `dozy uninstall service`
+removes only a unit Dozy wrote. Edit `~/.config/dozy/dozy.toml` and set `stacks_dir` to the
+directory containing the Compose projects Dozy should watch. Dozy reads `dozy.toml` and
+`brain.toml` from `~/.config/dozy/` by default; set `DOZY_CONFIG` or pass
+`--config /path/to/dozy.toml` to use another location.
+
+### Updating Dozy itself
+
+Dozy applies its own "ask" lane to itself. Turn on **Check for a new Dozy every day** in
+Settings (or `self_update_check = true`) and it notifies you — ntfy, Web Push and a banner in
+the page, with the release notes — but installs nothing. Approving in the page, or running
+`dozy self-update`, downloads the new binary, verifies its SHA-256, keeps the previous one
+as `dozy.prev`, restarts the service and rolls the binary back if the new one does not
+answer `/healthz`. `dozy self-update --check` only reports. Re-running `install.sh` also
+works.
+
+### Build from source
+
+With Rust, Bun, Docker Engine, and the Docker Compose plugin installed:
 
 ```sh
 git clone https://github.com/samuelloranger/dozy.git
 cd dozy
 cargo build --release
 install -Dm755 target/release/dozy ~/.local/bin/dozy
-mkdir -p ~/.config/dozy
-cp examples/dozy.toml examples/brain.toml ~/.config/dozy/
 ```
-
-Edit `~/.config/dozy/dozy.toml` and set `stacks_dir` to the directory containing the Compose
-projects Dozy should watch. Then run an initial check and start the service:
-
-```sh
-dozy check
-dozy status
-dozy serve
-```
-
-For a persistent systemd user service, install the included unit and enable it:
-
-```sh
-mkdir -p ~/.config/systemd/user
-cp examples/dozy.service ~/.config/systemd/user/dozy.service
-systemctl --user daemon-reload
-systemctl --user enable --now dozy
-```
-
-Dozy reads `dozy.toml` and `brain.toml` from `~/.config/dozy/` by default. Set `DOZY_CONFIG` or
-pass `--config /path/to/dozy.toml` to use another location.
 
 ## Configure updates
 

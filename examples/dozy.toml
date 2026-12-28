@@ -10,6 +10,9 @@ language = "en"
 # With auth_header, also require a secret only the proxy knows, sent as X-Dozy-Proxy. Without it,
 # any container that reaches the listen address can forge the login header.
 # proxy_secret = { env_file = "/path/to/dozy-proxy.env", env_key = "DOZY_PROXY_SECRET" }
+# Daily check for a newer Dozy: notifies only, installing waits for your approval
+# (Settings page or `dozy self-update`). Also settable in Settings.
+# self_update_check = true
 # heartbeat_url = "https://monitor.example.net/api/push/…"
 
 # Where your backup job writes its dumps, and the command that runs it. With the command,

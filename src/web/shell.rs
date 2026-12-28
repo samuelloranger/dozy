@@ -37,6 +37,10 @@ pub(super) fn reply(app: &App, mut data: Value) -> Reply {
         "update_at": app.config.update_at,
         "csrf": csrf(),
         "language": app.config.language,
+        "self_update": {
+            "current": crate::version::CURRENT,
+            "available": app.store.meta("self_update_available")?.filter(|v| !v.is_empty()),
+        },
     });
     Ok(Json(data).into_response())
 }

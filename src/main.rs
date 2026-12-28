@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod docker;
 mod enrich;
+mod install;
 mod i18n;
 mod notes;
 mod notify;
@@ -13,6 +14,7 @@ mod observe;
 mod policy;
 mod push;
 mod registry;
+mod self_update;
 mod sources;
 mod store;
 mod tasks;
@@ -29,7 +31,7 @@ use std::sync::Arc;
 use update::Mode;
 
 #[derive(Parser)]
-#[command(version, about = "Watches container updates, summarizes them and gives a verdict.")]
+#[command(version = version::CURRENT, about = "Watches container updates, summarizes them and gives a verdict.")]
 struct Cli {
     /// Path of dozy.toml; brain.toml is read from the same directory.
     #[arg(long, env = "DOZY_CONFIG")]
@@ -74,11 +76,47 @@ enum Command {
         #[arg(long)]
         send: bool,
     },
+    /// Print the running version.
+    Version,
+    /// Install Dozy as a systemd user service.
+    Install {
+        #[command(subcommand)]
+        what: ServiceWhat,
+    },
+    /// Remove the systemd user service Dozy installed.
+    Uninstall {
+        #[command(subcommand)]
+        what: ServiceWhat,
+    },
+    /// Check for a newer Dozy release and, with your approval, install it.
+    /// Without --check this is the approval: it installs, restarts the service
+    /// and rolls the binary back if the new one does not answer /healthz.
+    SelfUpdate {
+        /// Only report whether a newer release exists; install nothing.
+        #[arg(long)]
+        check: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ServiceWhat {
+    Service,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // These must work before any configuration exists (fresh install, broken config).
+    match &cli.command {
+        Command::Version => {
+            println!("dozy {}", version::CURRENT);
+            return Ok(());
+        }
+        Command::Install { .. } => return install::install_service(&listen_of(cli.config.as_deref())),
+        Command::Uninstall { .. } => return install::uninstall_service(),
+        Command::SelfUpdate { check } => return self_update_cli(cli.config.as_deref(), *check).await,
+        _ => {}
+    }
     let app = app::load(cli.config)?;
     match cli.command {
         Command::Serve => tasks::serve(Arc::new(app)).await?,
@@ -100,6 +138,46 @@ async fn main() -> Result<()> {
         Command::Status => commands::status(&app)?,
         Command::TestBrain => commands::test_brain(&app).await?,
         Command::Digest { send } => commands::digest(&app, send).await?,
+        Command::Version | Command::Install { .. } | Command::Uninstall { .. } | Command::SelfUpdate { .. } => unreachable!(),
     }
+    Ok(())
+}
+
+/// The configured listen address when a config loads, the default otherwise.
+fn listen_of(config: Option<&std::path::Path>) -> String {
+    let path = config.map(PathBuf::from).unwrap_or_else(|| {
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/dozy/dozy.toml")
+    });
+    config::Config::load(&path).map(|c| c.listen).unwrap_or_else(|_| "127.0.0.1:7430".into())
+}
+
+async fn self_update_cli(config_path: Option<&std::path::Path>, check_only: bool) -> Result<()> {
+    let path = config_path.map(PathBuf::from).unwrap_or_else(|| {
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/dozy/dozy.toml")
+    });
+    let loaded = config::Config::load(&path).ok();
+    if let Some(config) = &loaded {
+        i18n::set_language(&config.language);
+    }
+    let token = loaded
+        .as_ref()
+        .and_then(|c| c.github.token.read().ok().flatten())
+        .or_else(|| std::env::var("GITHUB_TOKEN").ok());
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(3)).build()?;
+    if check_only {
+        match self_update::check(&http, token.as_deref()).await? {
+            Some(available) => println!(
+                "{}",
+                i18n::fill(i18n::s().self_update_available, &[("tag", available.tag), ("current", version::CURRENT.to_string())])
+            ),
+            None => println!(
+                "{}",
+                i18n::fill(i18n::s().self_update_up_to_date, &[("version", version::CURRENT.to_string())])
+            ),
+        }
+        return Ok(());
+    }
+    let listen = loaded.map(|c| c.listen).unwrap_or_else(|| "127.0.0.1:7430".into());
+    println!("{}", self_update::apply_from_cli(&http, token.as_deref(), &listen).await?);
     Ok(())
 }
