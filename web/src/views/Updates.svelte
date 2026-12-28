@@ -1,0 +1,130 @@
+<script>
+  import { onMount } from 'svelte';
+  import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
+  import DeployTable from '../lib/DeployTable.svelte';
+  import ErrorBox from '../lib/ErrorBox.svelte';
+  import Loading from '../lib/Loading.svelte';
+  import UpdateTable from '../lib/UpdateTable.svelte';
+
+  const tabs = [
+    ['all', 'Tout'],
+    ['pending', 'En attente'],
+    ['failed', 'Échecs'],
+    ['watching', 'En surveillance'],
+    ['ok', 'Saines'],
+    ['deploys', 'Déploiements'],
+  ];
+
+  const params = new URLSearchParams(location.search);
+  const initialTab = tabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'all';
+
+  let tab = $state(initialTab);
+  let q = $state(params.get('q') ?? '');
+  let data = $state(null);
+  let error = $state('');
+  let loading = $state(true);
+  let requestId = 0;
+
+  async function load() {
+    const current = ++requestId;
+    try {
+      const json = await apiGet('/api/updates');
+      if (current !== requestId) return;
+      data = json;
+      error = '';
+    } catch (e) {
+      if (current !== requestId) return;
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (current === requestId) loading = false;
+    }
+  }
+
+  $effect(() => {
+    app.refreshTick;
+    load();
+  });
+
+  onMount(() => {
+    setTitle('Mises à jour');
+  });
+
+  function syncQuery() {
+    replaceQuery({ tab: tab === 'all' ? null : tab, q: q.trim() });
+  }
+
+  function setTab(next) {
+    tab = next;
+    syncQuery();
+  }
+
+  function onSearch(event) {
+    q = event.currentTarget.value;
+    syncQuery();
+  }
+
+  const shown = $derived.by(() => {
+    if (!data || tab === 'deploys') return [];
+    const needle = q.trim().toLowerCase();
+    return data.updates.filter(
+      (u) =>
+        (tab === 'all' || u.status === tab) &&
+        (needle === '' || u.key.toLowerCase().includes(needle) || u.name.toLowerCase().includes(needle)),
+    );
+  });
+
+  const count = $derived(tab === 'deploys' ? (data?.deploys?.length ?? 0) : shown.length);
+</script>
+
+{#if !data && loading}
+  <Loading />
+{:else if !data}
+  <ErrorBox message={error} retry={load} />
+{:else}
+  <h1>Mises à jour</h1>
+  <p class="lede">
+    {count}
+    {#if tab === 'deploys'}déploiement(s){:else}résultat(s){/if}
+    sur les 7 derniers jours.
+  </p>
+  {#if error}
+    <p class="alert" role="alert">{error}</p>
+  {/if}
+
+  <form class="find" role="search" onsubmit={(event) => event.preventDefault()}>
+    <input
+      type="search"
+      value={q}
+      oninput={onSearch}
+      placeholder="Chercher un service…"
+      aria-label="Chercher un service"
+    />
+    <button class="btn" type="submit">Chercher</button>
+  </form>
+
+  <nav class="tabs" aria-label="Filtres">
+    {#each tabs as [key, label] (key)}
+      <button type="button" aria-current={tab === key ? 'page' : undefined} onclick={() => setTab(key)}>
+        {label}
+      </button>
+    {/each}
+  </nav>
+
+  {#if tab === 'deploys'}
+    {#if data.deploys.length === 0}
+      <div class="empty">
+        <b>Aucun déploiement</b>
+        Ils arrivent par webhook.
+      </div>
+    {:else}
+      <DeployTable deploys={data.deploys} />
+    {/if}
+  {:else if shown.length === 0}
+    <div class="empty">
+      <b>Aucune mise à jour ici</b>
+      Elles apparaissent dès qu’une image change.
+    </div>
+  {:else}
+    <UpdateTable updates={shown} />
+  {/if}
+{/if}

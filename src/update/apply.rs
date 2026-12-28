@@ -1,6 +1,6 @@
 //! Applying a waiting update: everything is checked first, and undone if it does not take.
 
-use super::compose::{hold_name, landed, remember, switch, with_dependents};
+use super::compose::{hold_name, landed, remember, switch_update, with_dependents};
 use super::rules::{backup_fresh, lane, stateful};
 use super::{containers, lock, stopping};
 use crate::docker::{self, Container, Project};
@@ -69,11 +69,11 @@ async fn apply_inner(app: &App, id: i64) -> Result<()> {
     let services = with_dependents(&containers, c);
     let change = Change { project: project.clone(), services: services.iter().map(|s| s.to_string()).collect() };
     app.store.start_applying(id, &serde_json::to_string(&change)?, now())?;
-    let switched = switch(&project, &u.to_image, &u.image_ref, &services).await;
+    let switched = switch_update(&project, &u, true, &services).await;
     let after = remember(app, &project.name, &services).await;
     if !landed(after.as_ref().ok().and_then(|a| a.get(&u.key)), &u.to_image, switched.is_ok()) {
         let cause = switched.err().map_or("the service did not come up with the new image".to_string(), |e| format!("{e:#}"));
-        if let Err(back) = switch(&project, &u.from_image, &u.image_ref, &services).await {
+        if let Err(back) = switch_update(&project, &u, false, &services).await {
             eprintln!("restoring {}: {back:#}", u.key);
         }
         remember(app, &project.name, &services).await?;
@@ -87,6 +87,9 @@ async fn apply_inner(app: &App, id: i64) -> Result<()> {
     }
     if let Err(e) = switched {
         eprintln!("{}: compose reported an error but the new image runs: {e:#}", u.key);
+    }
+    if u.to_ref.is_some() {
+        app.store.clear_new_tag(&u.key)?;
     }
     app.store.start_watch(id, now())
 }

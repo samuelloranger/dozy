@@ -33,15 +33,15 @@ const images: Record<string, [string, string, string, string]> = {
   ondemand: [sleeper, sleeper, "1.0.0", "1.1.0"],
 };
 
-async function build(name: string, tag: string, command: string, version: string) {
+async function build(name: string, tag: string, command: string, version: string, imageTag = "latest") {
   const dir = join(root, "build", name, tag);
   mkdirSync(dir, { recursive: true });
   await Bun.write(join(dir, "Dockerfile"),
     `FROM docker:cli\nLABEL dozy.e2e=1 org.opencontainers.image.version=${version}\nENV V=${name}-${tag}\n` +
     `HEALTHCHECK --interval=1s CMD true\nENTRYPOINT ["sh","-c",${JSON.stringify(command)}]\n`);
-  await $`docker build -q --provenance=false -t ${ref(name)} ${dir}`.quiet();
-  await $`docker push -q ${ref(name)}`.quiet();
-  return (await $`docker image inspect ${ref(name)} --format ${"{{.Id}}"}`.text()).trim();
+  await $`docker build -q --provenance=false -t ${ref(name, imageTag)} ${dir}`.quiet();
+  await $`docker push -q ${ref(name, imageTag)}`.quiet();
+  return (await $`docker image inspect ${ref(name, imageTag)} --format ${"{{.Id}}"}`.text()).trim();
 }
 
 const messages: any[] = [];
@@ -73,12 +73,19 @@ const running = async (project: string, service: string) => {
   const [image, state, cid, network, started] = (await $`docker inspect ${id} --format ${"{{.Image}} {{.State.Status}} {{.Id}} {{.HostConfig.NetworkMode}} {{.State.StartedAt}}"}`.text()).trim().split(" ");
   return { image, state, cid, network, started };
 };
-const holds = async () => (await $`docker ps -a --filter label=dozy.hold=1 --format ${"{{.Names}}"}`.text()).trim().split("\n").filter((n) => n.includes("dozye2e"));
+const holds = async () => (await $`docker ps -a --filter label=dozy.hold=1 --format ${"{{.Names}}"}`.text()).trim().split("\n").filter((n) => n.includes("dozye2e") || n.includes("dozyhook"));
 const url = (path: string) => `http://127.0.0.1:${PORT}${path}`;
-const page = async (path: string) => (await fetch(url(path))).text();
-const csrf = async () => (await page("/settings")).match(/name="csrf" value="([0-9a-f]+)"/)?.[1] ?? "";
-const post = (path: string, fields: Record<string, string>) =>
-  fetch(url(path), { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+const read = async (path: string) => (await fetch(url(path))).json();
+const csrf = async () => (await read("/api/settings")).shell?.csrf ?? "";
+const post = (path: string, token?: string, body?: unknown) =>
+  fetch(url(path), {
+    method: "POST",
+    headers: {
+      ...(token ? { "x-dozy-csrf": token } : {}),
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
 const main = join(stacks, "dozye2e/compose.yml");
 const hook = join(stacks, "dozyhook/compose.yml");
@@ -90,11 +97,9 @@ try {
   const old: Record<string, string> = {};
   const next: Record<string, string> = {};
   for (const [name, [command, , from]] of Object.entries(images)) old[name] = await build(name, "v1", command, from);
-  // A version written in the compose file: 1.0.0 runs, 1.1.0 exists.
-  for (const tag of ["1.0.0", "1.1.0"]) {
-    await $`docker tag ${old.good} ${ref("pinned", tag)}`;
-    await $`docker push -q ${ref("pinned", tag)}`.quiet();
-  }
+  // A version written in the compose file: 1.0.0 runs, 1.1.0 exists as a different image.
+  const oldPinned = await build("pinned", "1.0.0", sleeper, "1.0.0", "1.0.0");
+  const nextPinned = await build("pinned", "1.1.0", sleeper, "1.1.0", "1.1.0");
 
   for (const project of ["dozye2e", "dozyhook", "dozybad"]) mkdirSync(join(stacks, project), { recursive: true });
   let services = "";
@@ -186,13 +191,14 @@ lane = "ask"
   check("stale backup: not applied", (await running("dozye2e", "stale")).image === old.stale && latest("dozye2e/stale")?.reason === "no fresh backup", latest("dozye2e/stale"));
   check("major version: waits", (await running("dozye2e", "major")).image === old.major && latest("dozye2e/major")?.status === "pending", latest("dozye2e/major"));
   check("never lane: untouched", (await running("dozye2e", "frozen")).image === old.frozen && !latest("dozye2e/frozen"));
-  check("webhook services are skipped by the daily run", (await running("dozyhook", "web")).image === old.hooked);
+  check("a missed webhook is caught up by the daily run", (await running("dozyhook", "web")).image === next.hooked, await running("dozyhook", "web"));
   const [owner, client] = [await running("dozye2e", "owner"), await running("dozye2e", "client")];
   check("network dependent follows its owner", owner.image === next.owner && client.state === "running" && client.network === `container:${owner.cid}`, [owner, client]);
   check("tag of a waiting image still points at what runs", (await $`docker image inspect ${ref("major")} --format ${"{{.Id}}"}`.text()).trim() === old.major);
   check("holds released after a healthy verdict", !(await holds()).some((n) => n.endsWith("_good")), await holds());
   check("a young image waits", (await running("dozye2e", "grace")).image === old.grace && latest("dozye2e/grace")?.reason === "maturing", latest("dozye2e/grace"));
-  check("newer version of a written tag is reported", (await page("/services?tab=newer")).includes("1.1.0"));
+  const servicesWithNewer = (await read("/api/services")).services;
+  check("newer version of a written tag is reported", servicesWithNewer.some((s: any) => s.newer?.includes("1.1.0")), servicesWithNewer);
 
   const again = await dozy("update");
   check("a rolled back image is not proposed again", !again.includes("dozye2e/broken ") && (await running("dozye2e", "broken")).image === old.broken, again);
@@ -201,61 +207,92 @@ lane = "ask"
 
   // --- the page's buttons ---
   const token_ = await csrf();
-  check("form without the right token is refused", (await post("/check", { csrf: "wrong" })).status === 403);
+  check("form without the right token is refused", (await post("/api/check", "wrong")).status === 403);
   await publish("ondemand");
-  check("check now is accepted", (await post("/check", { csrf: token_ })).status === 303);
+  check("check now is accepted", (await post("/api/check", token_)).status === 204);
   await Bun.sleep(8000);
   check("check now records without applying", (await running("dozye2e", "ondemand")).image === old.ondemand && latest("dozye2e/ondemand")?.status === "pending", latest("dozye2e/ondemand"));
 
-  const stale = latest("dozye2e/stale");
-  await post(`/update/${stale.id}/apply`, { csrf: token_ });
-  check("a refused apply says why on the page", (await page(`/update/${stale.id}`)).includes("pas de sauvegarde récente"));
-  check("the page offers to back up first", (await page(`/update/${stale.id}`)).includes("Sauvegarder puis appliquer"));
-  check("nothing shown as applied before it is", !/Appliquée|Points de contrôle/.test(await page(`/update/${stale.id}`)));
-  await post(`/update/${stale.id}/backup`, { csrf: token_ });
+  // --- manually bumping a written tag ---
+  const pinnedService = await read("/api/service/dozye2e/pinned");
+  check("service page proposes the newer pinned tag", pinnedService.newer?.current === "1.0.0" && pinnedService.newer?.latest === "1.1.0", pinnedService.newer);
+  check("bump needs the CSRF token", (await post("/api/service/dozye2e/pinned/bump", "wrong", { tag: "1.1.0" })).status === 403);
+  const beforeCompose = await Bun.file(main).text();
+  const bumpResponse = await post("/api/service/dozye2e/pinned/bump", token_, { tag: "1.1.0" });
+  const bumpBody: any = await bumpResponse.json();
+  check("manual bump accepted", bumpResponse.status === 200 && Number(bumpBody.id) > 0, { status: bumpResponse.status, body: bumpBody });
   await Bun.sleep(5000);
-  check("a backup that leaves no dump refuses the update", (await running("dozye2e", "stale")).image === old.stale && (await page(`/update/${stale.id}`)).includes("la sauvegarde a échoué"), latest("dozye2e/stale"));
+  const pinnedNow = await running("dozye2e", "pinned");
+  const afterCompose = await Bun.file(main).text();
+  check(
+    "manual bump edits only the compose tag",
+    afterCompose.includes(ref("pinned", "1.1.0")) &&
+      !afterCompose.includes(ref("pinned", "1.0.0")) &&
+      afterCompose.replace(ref("pinned", "1.1.0"), ref("pinned", "1.0.0")) === beforeCompose,
+    { beforeCompose, afterCompose },
+  );
+  check("manual bump recreates the service on the new image", pinnedNow.image === nextPinned && pinnedNow.state === "running", pinnedNow);
+  check("manual bump is recorded for watching", latest("dozye2e/pinned")?.status === "watching", latest("dozye2e/pinned"));
+  check("manual bump clears the newer tag notice", (await read("/api/service/dozye2e/pinned")).newer === null);
+  await dozy("rollback", String(bumpBody.id));
+  const rolledNow = await running("dozye2e", "pinned");
+  const rolledCompose = await Bun.file(main).text();
+  check("manual bump rollback restores the compose tag", rolledCompose === beforeCompose, rolledCompose);
+  check("manual bump rollback restores the old image", rolledNow.image === oldPinned && rolledNow.state === "running", rolledNow);
+  check("manual bump rollback is recorded", latest("dozye2e/pinned")?.status === "rolled_back", latest("dozye2e/pinned"));
+
+  const stale = latest("dozye2e/stale");
+  await post(`/api/update/${stale.id}/apply`, token_);
+  const refused = await read(`/api/update/${stale.id}`);
+  check("a refused apply says why on the page", (refused.last_error ?? "").includes("pas de sauvegarde récente"), refused.last_error);
+  check("the page offers to back up first", (refused.actions ?? []).includes("backup"), refused.actions);
+  check("nothing shown as applied before it is", refused.applied_at === null && refused.checkpoints === null, refused);
+  await post(`/api/update/${stale.id}/backup`, token_);
+  await Bun.sleep(5000);
+  const failedBackup = await read(`/api/update/${stale.id}`);
+  check("a backup that leaves no dump refuses the update", (await running("dozye2e", "stale")).image === old.stale && (failedBackup.last_error ?? "").includes("la sauvegarde a échoué"), failedBackup.last_error);
   writeFileSync(join(root, "dump-works"), "");
-  await post(`/update/${stale.id}/backup`, { csrf: token_ });
-  check("the page says the backup is running", (await page(`/update/${stale.id}`)).includes("Sauvegarde en cours"));
+  await post(`/api/update/${stale.id}/backup`, token_);
+  const busyBackup = await read(`/api/update/${stale.id}`);
+  check("the page says the backup is running", busyBackup.busy === true, busyBackup);
   await Bun.sleep(9000);
   check("backed up, then applied", (await running("dozye2e", "stale")).image === next.stale && latest("dozye2e/stale")?.status === "watching", latest("dozye2e/stale"));
   check("the failure reported by the backup job is announced", messages.some((m) => m.title === "Dozy : sauvegarde incomplète"), messages.map((m) => m.title));
 
   const major = latest("dozye2e/major");
-  check("approve from the page", (await post(`/update/${major.id}/apply`, { csrf: token_ })).status === 303);
+  check("approve from the page", (await post(`/api/update/${major.id}/apply`, token_)).status === 204);
   await Bun.sleep(5000);
   check("approved version runs and is watched", (await running("dozye2e", "major")).image === next.major && latest("dozye2e/major")?.status === "watching", latest("dozye2e/major"));
   await $`docker image prune -a -f --filter label=dozy.e2e=1`.quiet();
   await dozy("rollback", String(major.id));
   check("previous image survived the prune, rollback works", (await running("dozye2e", "major")).image === old.major && latest("dozye2e/major")?.status === "rolled_back", latest("dozye2e/major"));
 
-  const service = await page("/service/dozye2e/good");
-  check("service page shows its journal and buttons", service.includes("Journal") && service.includes("Redémarrer"));
+  const service = await read("/api/service/dozye2e/good");
+  check("service page shows its journal and buttons", typeof service.logs === "string" && service.settings?.lane != null, service.settings);
   const before = (await running("dozye2e", "good")).started;
-  await post("/service/dozye2e/good/restart", { csrf: token_ });
+  check("restart request accepted", (await post("/api/service/dozye2e/good/restart", token_)).status === 204);
   check("restart from the page", (await running("dozye2e", "good")).started !== before);
-  const found = await page("/services?q=grac");
-  check("search keeps only what matches", found.includes("/service/dozye2e/grace") && !found.includes("/service/dozye2e/good"));
-  check("unknown service is refused", (await fetch(url("/service/dozye2e/nope"))).status === 404);
+  const matching = (await read("/api/services")).services.filter((s: any) => s.key.includes("grac"));
+  check("search keeps only what matches", matching.length === 1 && matching[0].key === "dozye2e/grace", matching);
+  check("unknown service is refused", (await fetch(url("/api/service/dozye2e/nope"))).status === 404);
   check("health answers", (await fetch(url("/healthz"))).status === 200);
 
   // --- webhooks ---
-  check("unknown webhook token", (await post("/api/webhooks/trigger/arc_wh_nope", {})).status === 404);
-  check("webhook accepted", (await post(`/api/webhooks/trigger/${token}`, {})).status === 202);
-  await post(`/api/webhooks/trigger/${badToken}`, {});
+  check("unknown webhook token", (await post("/api/webhooks/trigger/arc_wh_nope")).status === 404);
+  check("webhook accepted", (await post(`/api/webhooks/trigger/${token}`)).status === 202);
+  await post(`/api/webhooks/trigger/${badToken}`);
   await Bun.sleep(20_000);
   check("webhook deployed the new image", (await running("dozyhook", "web")).image === next.hooked);
-  const deploys = await page("/updates?tab=deploys");
+  const { deploys } = await read("/api/updates");
   check("a finished one-shot job is noted as done, never as a failure", rows().filter((r) => r.key === "dozyhook/job").map((r) => r.status).join() === "done", rows().filter((r) => r.key.startsWith("dozyhook")));
   check("no alert for it", !messages.some((m) => m.message.startsWith("dozyhook/job")), messages.map((m) => m.message));
-  check("deploys, failed ones included, are on the page", deploys.includes("badhook") && deploys.includes("Échec") && deploys.includes("Déployé"));
+  check("deploys, failed ones included, are on the page", deploys.some((d: any) => d.name === "badhook") && deploys.some((d: any) => d.outcome === "failed") && deploys.some((d: any) => d.outcome === "ok"), deploys);
   check("deploy announced", messages.some((m) => m.title === "Dozy : déploiement réussi"), messages.map((m) => m.title));
   check("rollback announced", messages.some((m) => m.message.includes("L’ancienne image est remise")), messages.map((m) => m.message));
 
   // --- stopped in the middle of a change ---
   const slow = latest("dozye2e/slow");
-  await post(`/update/${slow.id}/apply`, { csrf: token_ });
+  await post(`/api/update/${slow.id}/apply`, token_);
   await Bun.sleep(4000);
   const asked = Date.now();
   server!.kill("SIGTERM");
@@ -267,7 +304,7 @@ lane = "ask"
   start();
   await Bun.sleep(4000);
   const killed = latest("dozye2e/killed");
-  await post(`/update/${killed.id}/apply`, { csrf: await csrf() });
+  await post(`/api/update/${killed.id}/apply`, await csrf());
   await Bun.sleep(4000);
   server!.kill(9);
   await $`pkill -9 -f ${"up -d --no-deps --pull never killed"}`.quiet().nothrow();
@@ -282,13 +319,13 @@ lane = "ask"
 
   // --- settings ---
   const saving = await csrf();
-  check("a bad setting is refused", (await post("/settings/updates", { csrf: saving, update_at: "25:99", digest_at: "07:00", default_lane: "auto", min_age: "0s", auto_rollback: "yes" })).status === 422);
-  check("a setting is saved", (await post("/settings/updates", { csrf: saving, update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "3d", auto_rollback: "yes" })).status === 200);
+  check("a bad setting is refused", (await post("/api/settings/updates", saving, { update_at: "25:99", digest_at: "07:00", default_lane: "auto", min_age: "0s", auto_rollback: "yes" })).status === 422);
+  check("a setting is saved", (await post("/api/settings/updates", saving, { update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "3d", auto_rollback: "yes" })).status === 200);
   const exited = await Promise.race([server!.exited.then(() => true), Bun.sleep(30_000).then(() => false)]);
   check("Dozy stops cleanly to apply it", exited);
   start();
   await Bun.sleep(4000);
-  check("the new setting is in force", (await page("/settings")).includes('value="3d"'));
+  check("the new setting is in force", (await read("/api/settings")).updates.min_age === "3d");
   check("the registry was asked, not pulled around", !(await allLogs()).includes("asking the registry failed"));
   if (failures) console.log(await allLogs());
 } catch (error) {

@@ -195,3 +195,41 @@ form{margin:0}form.more{margin-top:12px}
 .btn[disabled]{opacity:.5;cursor:default}
 main.sheet h1+.lede{margin-bottom:0}
 @media (max-width:700px){.f input,.f select,.find input{height:44px;font-size:16px}}
+.tabs button{height:36px;border-bottom:2px solid transparent;color:var(--muted);white-space:nowrap;padding:0}
+.tabs button[aria-current=page]{border-color:var(--accent);color:var(--text);font-weight:600}
+.stamp.live{display:inline-flex;align-items:center;gap:6px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--pos);animation:pulse 2.4s ease-in-out infinite}
+.stamp.live.down .dot{background:var(--warn);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.sk-title{width:min(280px,60%);height:28px}
+.sk-card{height:120px}
+.sk-kpis{height:74px}
+.sk-card.tall{height:220px}
+.toast{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.toast.bad{background:var(--neg);color:var(--surface)}
+.toast button{color:inherit;font-size:20px;line-height:1;min-width:32px;min-height:32px;opacity:.85}
+@media (max-width:700px){.tabs button{height:44px}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.mobile-live{display:none;margin-left:auto;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
+.mobile-live.down{color:var(--warn)}
+.mobile-live.down .dot{background:var(--warn);animation:none}
+.banner{margin-bottom:16px;background:var(--warn-bg);color:var(--warn-ink);border-radius:8px;padding:10px 14px;font-size:13px}
+@media (max-width:700px){.mobile-live{display:inline-flex}}
+.callout{margin-top:12px;background:var(--raised);border-left:3px solid var(--accent);border-radius:6px;padding:12px 14px}
+.callout p{color:var(--muted);margin-top:4px}
+.callout strong{color:var(--text);font-weight:600}
+.notice{margin-top:12px;background:var(--pos-bg);color:var(--pos-ink);border-radius:8px;padding:10px 14px}
+
+/* Installed PWA: respect the notch, home indicator and Safari's tap highlight. */
+html{-webkit-text-size-adjust:100%}
+body{-webkit-tap-highlight-color:transparent}
+@media (max-width:700px){
+  .frame{padding-top:env(safe-area-inset-top)}
+  .brand{padding-left:calc(16px + env(safe-area-inset-left));padding-right:calc(16px + env(safe-area-inset-right))}
+  main.sheet{padding-left:calc(16px + env(safe-area-inset-left));padding-right:calc(16px + env(safe-area-inset-right));padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .tabbar{padding-left:calc(4px + env(safe-area-inset-left));padding-right:calc(4px + env(safe-area-inset-right))}
+  .toast{bottom:calc(80px + env(safe-area-inset-bottom))}
+}
+@media (display-mode:standalone){
+  body{overscroll-behavior-y:none}
+}

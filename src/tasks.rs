@@ -49,7 +49,7 @@ async fn update_daily(app: Arc<App>) {
 
 /// Sends the daily message once its time has passed.
 async fn daily(app: &App) -> Result<()> {
-    if app.config.ntfy.is_none() {
+    if app.config.ntfy.is_none() && app.store.push_subscription_count()? == 0 {
         return Ok(());
     }
     if due(app, &app.config.digest_at, "digest_day")? {

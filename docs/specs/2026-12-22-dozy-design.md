@@ -30,9 +30,14 @@ Buts
 5. Signaler les conteneurs qui plantent.
 6. Offrir une page web pour voir ce qui attend, pourquoi, et agir.
 
-Non-buts (v1) : tableau de bord Docker générique (créer, arrêter, console, volumes, réseaux), multi-hôte, édition de fichiers compose,
-montée de versions des tags fixes, scan de vulnérabilités, construction d'images,
+Non-buts (v1) : tableau de bord Docker générique (créer, arrêter, console, volumes, réseaux), multi-hôte, édition libre de fichiers compose, scan de vulnérabilités, construction d'images,
 installation de nouveaux services, retour en arrière des données.
+
+Exception : sur demande explicite depuis la page d'un service, **Passer à X** réécrit le
+seul tag d'image de ce service dans le fichier compose (sans reformater le reste), valide
+avec `docker compose config`, tire l'image, recrée le service et le surveille. Le retour
+en arrière remet l'ancien tag dans le compose. La sauvegarde fraîche reste exigée pour un
+service avec état.
 
 Anti-buts
 - L'agent n'exécute jamais rien. Il ne reçoit aucun outil.
@@ -75,7 +80,7 @@ Mes choix (à contester)
 | `apply` | dump, garde de l'ancienne image, pull, up, retour | Docker CLI |
 | `watch` | échantillons, sondes, logs, événements | Docker, HTTP |
 | `brain` | trait `Brain` ; voir §10 | API HTTP ou opencode |
-| `notify` | ntfy, digest matinal | ntfy |
+| `notify` | ntfy, Web Push, digest matinal | ntfy, services de push |
 | `web` | interface, actions sur les mises à jour | axum |
 | `hooks` | webhooks de déploiement signés | axum |
 
@@ -261,8 +266,14 @@ une seule teinte réservée aux données, clair et sombre.
 États prévus : matin chargé, jour tranquille, chargement, résumeur en panne.
 
 Règles
-- Rendu côté serveur par le même binaire (`maud`, un peu de `htmx` embarqué), sans chaîne de
-  build JavaScript. Français, clair et sombre, utilisable à 320 px de large.
+- Application Svelte 5 construite par Vite/Bun (`web/`) et embarquée dans le même binaire
+  Rust (`build.rs`) : une seule page, un script et une feuille de style. Les vues lisent
+  l'API JSON et se rafraîchissent en direct par SSE (`/api/events`). Français, clair et
+  sombre, utilisable à 320 px de large.
+- Les vérifications à la demande répondent tout de suite ; le flux met la page à jour quand
+  elles finissent. Un bandeau signale un flux coupé, et un point dans la barre du haut le
+  montre aussi sur téléphone. Après un enregistrement, l'attente revient dès que Dozy répond
+  à nouveau.
 - Une action nomme son résultat (« Appliquer la 4.0.0 ») et affiche avant le clic ce qui ne
   se défait pas.
 - Tout texte venant d'une note, d'un journal ou de l'agent est échappé ; aucun HTML ni lien
@@ -270,8 +281,14 @@ Règles
 - Authentification par le proxy (forward auth), écoute sur une adresse que le réseau local
   ne peut pas joindre directement. dozy refuse une action sans l'identité transmise par le
   proxy, et vérifie l'origine et un jeton CSRF.
-- Écouteur séparé de `/hooks`, seul chemin public.
-- Les notifications ntfy pointent vers la page de détail : l'approbation se fait là, ce qui
+- Écouteur séparé de `/hooks`, seul chemin public ou presque : le manifeste, le service
+  worker, les icônes et le logo restent aussi publics pour l'installation PWA et iOS.
+- PWA installable : manifeste, icônes et service worker (cache de la coque hors ligne,
+  clic sur notification). Safe areas iOS respectées en mode autonome.
+- Notifications ntfy et Web Push (clés VAPID en base, abonnements par appareil dans
+  `push_subscriptions`). Sur iPhone/iPad, l'abonnement n'est proposé que depuis l'appli
+  ajoutée à l'écran d'accueil ; Safari affiche la marche à suivre.
+- Les notifications pointent vers la page de détail : l'approbation se fait là, ce qui
   remplace les boutons à jeton.
 - Phase 1 : interface en lecture seule. Les actions arrivent avec la phase 3.
 
@@ -281,8 +298,8 @@ Règles
   finit dans les logs d'accès). Demande écrite en base, puis 202.
 - Le corps porte la **version ou le digest attendu**.
 - « Réussi » exige : ce qui roule = ce qui est attendu. Sinon « aucun changement », en alerte.
-- Si le compose fixe la version par une variable, dozy peut réécrire **cette seule
-  variable**, déclarée en configuration (exception au non-but, à contester).
+- Un tag écrit dans le compose ne bouge que par un geste explicite du propriétaire ; un
+  changement de tag fixe passe par la même validation compose et le même retour arrière.
 - Seuls les services déclarés sont tirés, tâches uniques rejouées dans l'ordre.
 
 ## 13. Surveiller le surveillant
@@ -349,7 +366,7 @@ des lignes de logs, port d'écoute.
 ## 18. Stationnement
 
 Redémarrer ou arrêter un service depuis l'interface ; boutons d'approbation ntfy ; `OrcaBrain` ; verdict commenté par l'agent ;
-Suivi des nouveaux tags fixes ; carte de tableau de suivi à l'échec ; recherche d'un
+carte de tableau de suivi à l'échec ; recherche d'un
 problème connu en amont ; restauration de dump assistée ; panneau dans un tableau de bord ;
 autres connecteurs `Brain` (modèle local) ; scan de vulnérabilités ; plugin Orca.
 

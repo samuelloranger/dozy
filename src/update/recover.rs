@@ -1,7 +1,7 @@
 //! Finishing or undoing a change that a dead process left half done.
 
 use super::apply::Change;
-use super::compose::{remember, switch, up_and_running};
+use super::compose::{remember, switch_update, up_and_running};
 use crate::docker::Container;
 use crate::store::Update;
 use crate::{App, notify, now};
@@ -15,6 +15,9 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
         if let Some(c) = current {
             app.store.save_service(c, now())?;
         }
+        if u.to_ref.is_some() {
+            app.store.clear_new_tag(&u.key)?;
+        }
         return app.store.start_watch(u.id, now());
     }
     let change: Option<Change> = app.store.project_of(u.id)?.and_then(|p| serde_json::from_str(&p).ok());
@@ -23,13 +26,16 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
             let services: Vec<&str> = change.services.iter().map(String::as_str).collect();
             // The new container may only be waiting to be started: finish the job first.
             if current.is_some_and(|c| c.image_id == u.to_image) {
-                let started = switch(&change.project, &u.to_image, &u.image_ref, &services).await;
+                let started = switch_update(&change.project, u, true, &services).await;
                 let after = remember(app, &change.project.name, &services).await?;
                 if started.is_ok() && up_and_running(after.get(&u.key), &u.to_image) {
+                    if u.to_ref.is_some() {
+                        app.store.clear_new_tag(&u.key)?;
+                    }
                     return app.store.start_watch(u.id, now());
                 }
             }
-            let switched = switch(&change.project, &u.from_image, &u.image_ref, &services).await;
+            let switched = switch_update(&change.project, u, false, &services).await;
             let after = remember(app, &change.project.name, &services).await?;
             match switched {
                 Ok(()) if up_and_running(after.get(&u.key), &u.from_image) => Ok(()),

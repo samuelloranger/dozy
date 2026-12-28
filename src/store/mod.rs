@@ -1,17 +1,23 @@
 //! SQLite state. Every change of status is written before anything is announced.
 
 mod model;
+mod push;
 mod records;
 mod updates;
 
-pub use model::{Checkpoint, Deploy, Known, NewTag, Source, Update};
+pub use model::{Checkpoint, Deploy, Known, NewTag, PushSubscription, Source, Update};
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 use std::sync::Mutex;
+use tokio::sync::broadcast;
 
-pub struct Store(Mutex<Connection>);
+pub struct Store {
+    db: Mutex<Connection>,
+    /// Wakes every open page's event stream whenever something changed.
+    changes: broadcast::Sender<()>,
+}
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS services (
@@ -37,6 +43,9 @@ CREATE TABLE IF NOT EXISTS sources (
   key TEXT PRIMARY KEY, image_id TEXT NOT NULL, kind TEXT NOT NULL, repo TEXT, checked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS new_tags (
   key TEXT PRIMARY KEY, current TEXT NOT NULL, latest TEXT NOT NULL, seen_at INTEGER NOT NULL, announced INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 ";
 
 impl Store {
@@ -49,14 +58,24 @@ impl Store {
         db.pragma_update(None, "journal_mode", "wal")?;
         db.execute_batch(SCHEMA)?;
         // Columns added after the first release; "duplicate column" means they are already there.
-        for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT"] {
+        for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT", "to_ref TEXT"] {
             let _ = db.execute(&format!("ALTER TABLE updates ADD COLUMN {column}"), []);
         }
-        Ok(Store(Mutex::new(db)))
+        let (changes, _) = broadcast::channel(64);
+        Ok(Store { db: Mutex::new(db), changes })
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Tells the open pages to read again. A missing receiver is not an error.
+    pub(super) fn changed(&self) {
+        let _ = self.changes.send(());
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<()> {
+        self.changes.subscribe()
     }
 
     pub fn meta(&self, key: &str) -> Result<Option<String>> {
@@ -65,6 +84,28 @@ impl Store {
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.db().execute("INSERT INTO meta VALUES (?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", params![key, value])?;
+        self.changed();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_wakes_the_open_streams() {
+        let path = std::env::temp_dir().join(format!("dozy-store-events-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Store::open(&path).unwrap();
+        let mut receiver = store.subscribe();
+        assert!(matches!(receiver.try_recv(), Err(broadcast::error::TryRecvError::Empty)));
+        store.set_meta("k", "v").unwrap();
+        assert!(matches!(receiver.try_recv(), Ok(())));
+        assert!(matches!(receiver.try_recv(), Err(broadcast::error::TryRecvError::Empty)));
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
     }
 }

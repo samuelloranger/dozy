@@ -52,9 +52,9 @@ pub fn reason(code: &str) -> &str {
     }
 }
 
-async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -> Result<()> {
+async fn send_ntfy(app: &App, title: &str, message: &str, priority: u8, path: &str) -> Result<()> {
     let Some(ntfy) = &app.config.ntfy else {
-        bail!("no [ntfy] section in the configuration");
+        return Ok(());
     };
     let mut body = json!({"topic": ntfy.topic, "title": title, "message": message, "priority": priority,
         "tags": ["owl"]});
@@ -70,6 +70,52 @@ async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -
         bail!("ntfy answered {}", response.status());
     }
     Ok(())
+}
+
+/// A digest is retried until `send` succeeds, so one channel working is enough to call it sent;
+/// every channel failing returns an error so the caller retries.
+fn conclude(channels: usize, delivered: usize, problems: Vec<String>) -> Result<()> {
+    if channels == 0 {
+        bail!("no [ntfy] section in the configuration");
+    }
+    if delivered > 0 || problems.is_empty() {
+        Ok(())
+    } else {
+        bail!("{}", problems.join("; "))
+    }
+}
+
+/// Sends to every configured channel. One failing channel does not stop the other; partial
+/// failures are logged here, total failures come back as an error for the caller to log or retry.
+async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -> Result<()> {
+    let mut channels = 0;
+    let mut delivered = 0;
+    let mut problems = Vec::new();
+    if app.config.ntfy.is_some() {
+        channels += 1;
+        match send_ntfy(app, title, message, priority, path).await {
+            Ok(()) => delivered += 1,
+            Err(e) => problems.push(format!("ntfy : {e:#}")),
+        }
+    }
+    if app.store.push_subscription_count()? > 0 {
+        channels += 1;
+        match crate::push::send(app, title, message, priority, path).await {
+            Ok(report) => {
+                if report.sent > 0 {
+                    delivered += 1;
+                }
+                if report.failed > 0 {
+                    problems.push(format!("push : {} en échec", report.failed));
+                }
+            }
+            Err(e) => problems.push(format!("push : {e:#}")),
+        }
+    }
+    if delivered > 0 && !problems.is_empty() {
+        eprintln!("notify: {}", problems.join("; "));
+    }
+    conclude(channels, delivered, problems)
 }
 
 pub async fn failure(app: &App, u: &Update) -> Result<()> {
@@ -219,6 +265,16 @@ mod tests {
         assert_eq!(clip("court", 20), "court");
         assert_eq!(clip("Une phrase entière. Une autre qui déborde largement", 30), "Une phrase entière.");
         assert_eq!(clip("des mots sans aucun point final ici", 22), "des mots sans aucun…");
+    }
+
+    #[test]
+    fn a_partial_channel_success_is_logged_not_retried() {
+        assert!(conclude(2, 1, vec!["ntfy : down".into()]).is_ok());
+        assert!(conclude(1, 0, vec!["ntfy : down".into()]).is_err());
+        assert!(conclude(2, 0, vec!["ntfy : down".into(), "push : x".into()]).is_err());
+        assert!(conclude(0, 0, vec![]).is_err());
+        // A stale subscription removed without delivering anything is still a finished digest.
+        assert!(conclude(1, 0, vec![]).is_ok());
     }
 
     #[test]

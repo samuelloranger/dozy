@@ -1,4 +1,6 @@
 /target
+/web/node_modules
 /docs/mockups/.taste-skill
 # holds screenshots and facts from one machine
 /docs/report
+/web/dist

@@ -102,8 +102,8 @@ probe = "http://127.0.0.1:1/health"
     const response = await fetch(`http://127.0.0.1:${PORT}${path}`);
     check(`GET ${path}`, response.status === 200, `${response.status}`);
   }
-  const home = await (await fetch(`http://127.0.0.1:${PORT}/`)).text();
-  check("home shows the failures first", home.includes("4 à regarder"));
+  const home = await (await fetch(`http://127.0.0.1:${PORT}/api/home`)).json();
+  check("home shows the failures first", home.attention?.length === 4, home.attention?.length);
   await $`${binary} --config ${join(root, "dozy.toml")} digest --send`.quiet();
   check("daily message sent", messages.some((m) => m.title === "Dozy : 4 échecs"), messages.at(-1)?.title);
   check("nothing was changed by dozy", (await $`docker compose -f ${compose} ps -a -q`.text()).trim().split("\n").length === 7);

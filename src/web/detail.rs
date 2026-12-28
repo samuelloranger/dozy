@@ -1,193 +1,103 @@
-//! One update: what changes, the checkpoints, the proof, and the buttons that act on it.
+//! One update: what changes, the checkpoints, the proof, and the actions that fit its state.
 
-use super::layout::{Failure, layout, pill, plain, when, word};
-use super::queries::needs_attention;
-use super::security::csrf;
-use super::widgets::button;
+use super::security::refused;
+use super::shell::{Reply, error, reply};
 use crate::config::Backend;
 use crate::docker;
 use crate::notify::{name, reason, version};
-use crate::store::{Checkpoint, Update};
-use crate::{App, now, update};
-use axum::Form;
+use crate::store::Update;
+use crate::{App, update};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Redirect, Response};
-use maud::{Html as Markup, html};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Result<Response, Failure> {
+pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Reply {
     let Some(u) = app.store.update(id)? else {
-        return Ok((StatusCode::NOT_FOUND, "Mise à jour inconnue.").into_response());
+        return Ok(error(StatusCode::NOT_FOUND, "Mise à jour inconnue."));
     };
     let offsets = app.config.checkpoint_seconds()?;
     let previous = docker::image(&u.from_image).await.is_ok();
     let done = app.store.checkpoints(u.id)?;
     let busy = app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).contains(&u.id);
-    let content = html! {
-        @if busy { meta http-equiv="refresh" content="5"; }
-        p class="crumb" { a href="/" { "La relève" } " / " (name(&u.key)) }
-        div class="title" { h1 { (name(&u.key)) " " (version(&u)) } (pill(if u.scheduled() { "scheduled" } else { &u.status })) }
-        @if busy { p class="lede" role="status" { "Sauvegarde en cours, la mise à jour suit. La page se rafraîchit toute seule." } }
-        @else { (actions(&app, &u, previous)) }
-        @if let Some(code) = &u.reason { p class="lede" { (reason(code)) } }
-        @if let Some(error) = u.last_error.as_ref().filter(|_| !busy) {
-            p class="alert" role="alert" { "La dernière tentative n’a pas abouti : " (reason(error)) "." }
-        }
-        div class="stack" {
-            div class="cols" {
-                div class="column" {
-                    (changes(&app, &u))
-                    (breaking(&u))
-                }
-                (facts(&u))
-            }
-            @if u.status != "done" && u.applied() { (checkpoint_table(&app, &u, &offsets, &done)) }
-            (proof(&u))
-        }
-    };
-    let needs = needs_attention(&app.store.since(now() - 3 * 86400)?, now()).len();
-    Ok(layout(&app, "/", name(&u.key), needs, content).into_response())
+    let short = |image: &str| image.trim_start_matches("sha256:").chars().take(12).collect::<String>();
+    let checkpoints = (u.status != "done" && u.applied()).then(|| {
+        offsets
+            .iter()
+            .enumerate()
+            .map(|(position, offset)| {
+                let found = done.iter().find(|c| c.position == position as i64);
+                json!({
+                    "label": app.config.checkpoints[position],
+                    "at": found.map_or(u.applied_at + offset, |c| c.at),
+                    "result": found.map(|c| &c.result),
+                    "restarts": found.and_then(|c| c.restarts),
+                    "health": found.and_then(|c| c.health.as_deref()),
+                })
+            })
+            .collect::<Vec<Value>>()
+    });
+    let data = json!({
+        "id": u.id,
+        "name": name(&u.key),
+        "version": version(&u),
+        "state": u.status,
+        "status": if u.scheduled() { "scheduled" } else { &u.status },
+        "busy": busy,
+        "actions": if busy { Vec::new() } else { actions(&app, &u, previous) },
+        "reason": u.reason.as_deref().map(reason),
+        "last_error": u.last_error.as_deref().filter(|_| !busy).map(reason),
+        "summary": u.summary,
+        "risk": u.risk,
+        "brain_error": u.brain_error,
+        "no_summarizer": app.brain.backend == Backend::None,
+        "notes_kind": u.notes_kind,
+        "notes_url": u.notes_url.as_deref().filter(|l| l.starts_with("https://")),
+        "has_notes_url": u.notes_url.is_some(),
+        "breaking": u.breaking.iter().map(|q| plain(q)).collect::<Vec<_>>(),
+        "image_ref": u.image_ref,
+        "before": short(&u.from_image),
+        "after": short(&u.to_image),
+        "applied_at": u.applied().then_some(u.applied_at),
+        "detected_at": u.detected_at,
+        "checkpoints": checkpoints,
+        "log_excerpt": u.log_excerpt.as_deref().filter(|l| !l.is_empty()),
+    });
+    reply(&app, data)
 }
 
-/// The buttons that fit the state of the update.
-fn actions(app: &App, u: &Update, previous: bool) -> Markup {
+/// The actions that fit the state of the update.
+fn actions(app: &App, u: &Update, previous: bool) -> Vec<&'static str> {
     let stale = app.config.backup_command.is_some()
         && update::stateful(app, &u.key)
         && !update::backup_fresh(app, &u.key);
-    html! {
-        @if u.status == "pending" {
-            div class="btns actions" {
-                @if stale { (button(u.id, "backup", "Sauvegarder puis appliquer", true)) }
-                @else { (button(u.id, "apply", "Appliquer cette version", true)) }
-                (button(u.id, "hold", "Garder en attente", false))
-            }
-        }
-        @if u.status == "held" {
-            div class="btns actions" { (button(u.id, "release", "Reproposer", false)) }
-        }
-        @if previous && matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested") {
-            div class="btns actions" { (button(u.id, "rollback", "Revenir à la version précédente", false)) }
-        }
+    match u.status.as_str() {
+        "pending" => vec![if stale { "backup" } else { "apply" }, "hold"],
+        "held" => vec!["release"],
+        "watching" | "failed" | "ok" | "untested" if previous => vec!["rollback"],
+        _ => Vec::new(),
     }
 }
 
-fn changes(app: &App, u: &Update) -> Markup {
-    let link = u.notes_url.as_deref().filter(|l| l.starts_with("https://"));
-    html! {
-                    section class="card" {
-                        header {
-                            h2 { "Ce qui change" }
-                            @if u.notes_kind.as_deref() == Some("releases") { span { "Toutes les versions traversées" } }
-                            span { @if u.summary.is_some() && u.notes_kind.as_deref() != Some("rebuild") { "Résumé écrit par l’IA" } }
-                        }
-                        @if let Some(summary) = &u.summary {
-                            p { (summary) }
-                            @if let Some(risk) = &u.risk { p class="note" { "Risque estimé : " (word(risk)) } }
-                        } @else if u.notes_kind.as_deref() == Some("none") {
-                            div class="empty" { b { "Image changée, aucune note trouvée" } "Déclare la source des notes pour ce service." }
-                        } @else if let Some(error) = &u.brain_error {
-                            div class="empty" { b { "Résumé indisponible" } (error) }
-                        } @else if app.brain.backend == Backend::None && u.notes_url.is_some() {
-                            p { "Aucun résumeur configuré." }
-                        } @else {
-                            p class="note" { "Recherche des notes en cours." }
-                        }
-                        @if let Some(link) = link {
-                            p class="more" {
-                                a href=(link) rel="noreferrer" {
-                                    @if u.notes_kind.as_deref() == Some("commits") { "Voir les commits" } @else { "Lire les notes de version" }
-                                }
-                            }
-                        }
-                    }
+/// A quote from release notes, without its Markdown link targets.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(middle) = rest.find("](") {
+        let Some(end) = rest[middle..].find(')') else { break };
+        let Some(start) = rest[..middle].rfind('[') else { break };
+        out.push_str(&rest[..start]);
+        out.push_str(&rest[start + 1..middle]);
+        rest = &rest[middle + end + 1..];
     }
+    out.push_str(rest);
+    out
 }
 
-fn breaking(u: &Update) -> Markup {
-    html! {
-                    @if !u.breaking.is_empty() {
-                        section class="card" {
-                            header { h2 { "Ce qui peut casser" } span { "Citations exactes des notes" } }
-                            @for quote in &u.breaking { blockquote { "“" (plain(quote)) "”" } }
-                        }
-                    }
-    }
-}
-
-fn facts(u: &Update) -> Markup {
-    let short = |image: &str| image.trim_start_matches("sha256:").chars().take(12).collect::<String>();
-    html! {
-                section class="card" {
-                    header { h2 { "Les faits" } }
-                    dl class="kv" {
-                        div { dt { "Image" } dd class="mono" { (&u.image_ref) } }
-                        div { dt { "Avant" } dd class="mono" { (short(&u.from_image)) } }
-                        div { dt { "Après" } dd class="mono" { (short(&u.to_image)) } }
-                        @if u.applied() { div { dt { "Appliquée" } dd { (when(u.applied_at)) } } }
-                        div { dt { "Vue par Dozy" } dd { (when(u.detected_at)) } }
-                    }
-                }
-    }
-}
-
-fn checkpoint_table(app: &App, u: &Update, offsets: &[i64], done: &[Checkpoint]) -> Markup {
-    html! {
-            section class="card" {
-                header { h2 { "Points de contrôle" } }
-                table {
-                    thead { tr { th { "Moment" } th { "Résultat" } th { "Redémarrages" } th { "Santé" } } }
-                    tbody {
-                        @for (position, offset) in offsets.iter().enumerate() {
-                            @let found = done.iter().find(|c| c.position == position as i64);
-                            tr {
-                                td { b { (&app.config.checkpoints[position]) } span class="sub" { (when(found.map_or(u.applied_at + offset, |c| c.at))) } }
-                                td {
-                                    @match found.map(|c| c.result.as_str()) {
-                                        Some("passed") => span class="pill pos" { "Réussi" },
-                                        Some("nothing_wrong") => span class="pill" { "Rien d’anormal" },
-                                        Some("stopped") => span class="pill" { "Arrêté" },
-                                        Some("unmeasured") => span class="note" { "Non mesuré" },
-                                        Some("failed") => span class="pill neg" { "Échec" },
-                                        _ => span class="note" { @if u.status == "watching" { "À venir" } @else { "Non mesuré" } },
-                                    }
-                                }
-                                td data-l="Redémarrages" { @match found.and_then(|c| c.restarts) { Some(n) => (n), None => "—" } }
-                                td data-l="Santé" {
-                                    @match found.and_then(|c| c.health.as_deref()) { Some("") => "aucun healthcheck", Some(h) => (word(h)), None => "—" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-    }
-}
-
-/// The last log lines around a failure.
-fn proof(u: &Update) -> Markup {
-    html! {
-            @if let Some(log) = u.log_excerpt.as_deref().filter(|l| !l.is_empty()) {
-                section class="card" {
-                    header { h2 { "La preuve" } span { "Dernières lignes du journal, gardées sur cette machine" } }
-                    pre { (log) }
-                }
-            }
-    }
-}
-
-#[derive(serde::Deserialize)]
-pub(super) struct Action {
-    csrf: String,
-}
-
-pub(super) async fn act(
-    State(app): State<Arc<App>>,
-    Path((id, action)): Path<(i64, String)>,
-    Form(form): Form<Action>,
-) -> Result<Response, Failure> {
-    if form.csrf != csrf() {
-        return Ok((StatusCode::FORBIDDEN, "Recharge la page puis recommence.").into_response());
+pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i64, String)>, headers: HeaderMap) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
     }
     match action.as_str() {
         "hold" => update::set_held(&app, id, true)?,
@@ -199,7 +109,7 @@ pub(super) async fn act(
                 && let Err(e) = update::preflight(&app, id).await
             {
                 app.store.set_error(id, &format!("{e:#}"))?;
-                return Ok(Redirect::to(&format!("/update/{id}")).into_response());
+                return Ok(StatusCode::NO_CONTENT.into_response());
             }
             tokio::spawn(async move {
                 let result = if action == "apply" {
@@ -215,5 +125,13 @@ pub(super) async fn act(
         }
         _ => return Ok(StatusCode::NOT_FOUND.into_response()),
     }
-    Ok(Redirect::to(&format!("/update/{id}")).into_response())
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn links_keep_only_their_text() {
+        assert_eq!(super::plain("fix ([GHSA-1](https://x.test/a)), see [b](u) [c]"), "fix (GHSA-1), see b [c]");
+    }
 }

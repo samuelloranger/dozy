@@ -1,13 +1,12 @@
 //! What stands in front of the pages: the login header, response headers and the form token.
 
+use super::shell::error;
 use crate::App;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use sha2::{Digest, Sha256};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use maud::{Html as Markup, html};
-use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, OnceLock};
 
@@ -35,8 +34,8 @@ pub(super) async fn security_headers(request: Request, next: Next) -> Response {
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; \
-             base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; manifest-src 'self'; \
+             base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         ),
     );
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -60,20 +59,34 @@ pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The hidden field every form carries.
-pub(super) fn token() -> Markup {
-    html! { input type="hidden" name="csrf" value=(csrf()); }
+const TOKEN_HEADER: &str = "x-dozy-csrf";
+
+/// The answer to a request that changes something without this process's token.
+pub(super) fn refused(headers: &HeaderMap) -> Option<Response> {
+    (headers.get(TOKEN_HEADER).is_none_or(|v| v.as_bytes() != csrf().as_bytes()))
+        .then(|| error(StatusCode::FORBIDDEN, "Recharge la page puis recommence."))
 }
 
-/// The answer to a form that does not carry this process's token.
-pub(super) fn refused(form: &HashMap<String, String>) -> Option<Response> {
-    (form.get("csrf").map_or("", |v| v.trim()) != csrf())
-        .then(|| (StatusCode::FORBIDDEN, "Recharge la page puis recommence.").into_response())
+/// What the API answers is only true now.
+pub(super) async fn no_store(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_needs_the_token_of_this_process() {
+        let mut headers = HeaderMap::new();
+        assert!(refused(&headers).is_some());
+        headers.insert(TOKEN_HEADER, "wrong".parse().unwrap());
+        assert!(refused(&headers).is_some());
+        headers.insert(TOKEN_HEADER, csrf().parse().unwrap());
+        assert!(refused(&headers).is_none());
+    }
 
     #[test]
     fn a_forged_login_header_is_not_enough() {

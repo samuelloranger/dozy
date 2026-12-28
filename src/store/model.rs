@@ -7,6 +7,8 @@ pub struct Update {
     pub id: i64,
     pub key: String,
     pub image_ref: String,
+    /// The new tag reference when the owner bumped a written tag in the compose file.
+    pub to_ref: Option<String>,
     pub from_image: String,
     pub to_image: String,
     pub from_version: Option<String>,
@@ -95,7 +97,7 @@ pub struct Known {
 pub(super) const UPDATE_COLUMNS: &str = "id, key, image_ref, from_image, to_image, from_version, to_version, from_revision, \
   to_revision, source, applied_at, detected_at, status, reason, stop_requested, probe_failures, probe_successes, \
   next_checkpoint, decided_at, log_excerpt, notes_url, notes_kind, summary, risk, breaking, brain_error, attempts, \
-  origin, target_digest, last_error";
+  origin, target_digest, last_error, to_ref";
 
 pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
     let breaking: Option<String> = r.get(24)?;
@@ -108,7 +110,16 @@ pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
         notes_kind: r.get(21)?, summary: r.get(22)?, risk: r.get(23)?,
         breaking: breaking.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
         brain_error: r.get(25)?, attempts: r.get(26)?, origin: r.get(27)?, target_digest: r.get(28)?, last_error: r.get(29)?,
+        to_ref: r.get(30)?,
     })
+}
+
+/// One device's Web Push subscription (RFC 8030): the endpoint and its encryption keys.
+#[derive(Debug, Clone)]
+pub struct PushSubscription {
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
 }
 
 /// Where a service's notes can be read, as last verified.

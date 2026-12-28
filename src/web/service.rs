@@ -1,23 +1,24 @@
 //! One service: its journal, its restart button and its own settings.
 
-use super::layout::{Failure, Page, layout, pill, word};
-use super::queries::{needs, source_of};
-use super::security::{refused, token};
-use super::settings::{Fields, field, invalid, saved, table};
-use super::widgets::{LANES, input, lane_code, select};
+use super::queries::source_of;
+use super::security::refused;
+use super::settings::{Fields, field, saved, table};
+use super::shell::{Reply, error, reply};
 use crate::notify::{name, reason};
+use crate::policy::Lane;
 use crate::{App, config, docker, notes, update};
-use axum::Form;
+use axum::Json;
+use serde::Deserialize;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Redirect, Response};
-use maud::html;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use serde_json::json;
 use std::sync::Arc;
 
-pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>) -> Result<Response, Failure> {
+pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>) -> Reply {
     let key = format!("{project}/{service}");
     let Some(known) = app.store.known()?.into_iter().find(|k| k.key == key) else {
-        return Ok((StatusCode::NOT_FOUND, "Service inconnu.").into_response());
+        return Ok(error(StatusCode::NOT_FOUND, "Service inconnu."));
     };
     let running = docker::containers(&app.config.stacks_dir).await?.into_iter().find(|c| c.key() == key);
     let logs = match &running {
@@ -28,83 +29,78 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
     let lane = running.as_ref().map(|c| update::lane(&app, c)).unwrap_or(app.config.default_lane);
     let pending = app.store.pending_for(&key)?;
     let newer = app.store.new_tags(false)?.into_iter().find(|t| t.key == key);
-    let base = format!("/service/{project}/{service}");
-    let content = html! {
-        p class="crumb" { a href="/services" { "Services" } " / " (name(&key)) }
-        div class="title" { h1 { (name(&key)) } span class="pill" { (word(&known.state)) } }
-        p class="lede mono" { (&known.image_ref) }
-        div class="btns actions" {
-            form method="post" action=(format!("{base}/check")) { (token()) button class="btn primary" type="submit" { "Vérifier ce service" } }
-            a class="btn" href=(format!("{base}/restart")) { "Redémarrer" }
-        }
-        div class="stack" {
-            @if let Some(u) = &pending {
-                section class="card" {
-                    header { h2 { "Une mise à jour attend" } (pill("pending")) }
-                    p { (reason(u.reason.as_deref().unwrap_or("approval required"))) }
-                    p class="more" { a class="btn" href=(format!("/update/{}", u.id)) { "Voir et appliquer" } }
-                }
-            }
-            @if let Some(tag) = &newer {
-                section class="card" {
-                    header { h2 { "Nouvelle version" } span { "Fixée dans le compose" } }
-                    p { span class="mono" { (&tag.current) } " → " span class="mono" { (&tag.latest) } ". Change le tag dans le fichier compose pour la prendre." }
-                    @if crate::policy::major_bump(Some(&tag.current), Some(&tag.latest)) {
-                        p class="alert" { "Version majeure : lis les notes avant. Une base de données ne change pas de version majeure en changeant seulement le tag." }
-                    }
-                }
-            }
-            section class="card" {
-                header { h2 { "Réglages de ce service" } span { "Enregistrés dans overrides.toml" } }
-                form method="post" action=(format!("{base}/settings")) {
-                    (token())
-                    (select("lane", "Quand une image arrive", lane_code(lane), &LANES))
-                    (input("probe", "Sonde HTTP", settings.and_then(|s| s.probe.as_deref()).unwrap_or(""), "Adresse qui doit répondre pendant la surveillance. Vide : aucune."))
-                    (input("notes", "Source des notes", &source_of(&app, &known).unwrap_or_default(), "owner/repo sur GitHub."))
-                    (input("min_age", "Laisser mûrir", settings.and_then(|s| s.min_age.as_deref()).unwrap_or(""), "Comme 3d ou 12h. Vide : le réglage général."))
-                    button class="btn" type="submit" { "Enregistrer" }
-                }
-            }
-            section class="card" {
-                header { h2 { "Journal" } span { "200 dernières lignes" } }
-                @if logs.is_empty() { p class="note" { "Rien à montrer." } } @else { pre class="logs" { (logs) } }
-            }
-        }
-    };
-    Ok(layout(&app, "/services", name(&key), needs(&app)?, content).into_response())
+    let data = json!({
+        "name": name(&key),
+        "state": known.state,
+        "image_ref": known.image_ref,
+        "checking": super::check::checking(&app, Some(&key)) || app.running.try_lock().is_err(),
+        "pending": pending.map(|u| json!({
+            "id": u.id,
+            "reason": reason(u.reason.as_deref().unwrap_or("approval required")),
+            "error": u.last_error.as_deref().map(reason),
+        })),
+        "newer": newer.map(|t| json!({
+            "current": t.current,
+            "latest": t.latest,
+            "major": crate::policy::major_bump(Some(&t.current), Some(&t.latest)),
+        })),
+        "settings": {
+            "lane": lane_code(lane),
+            "probe": settings.and_then(|s| s.probe.as_deref()).unwrap_or(""),
+            "notes": source_of(&app, &known).unwrap_or_default(),
+            "min_age": settings.and_then(|s| s.min_age.as_deref()).unwrap_or(""),
+        },
+        "logs": logs,
+    });
+    reply(&app, data)
 }
 
-pub(super) async fn confirm_restart(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>) -> Page {
-    let key = format!("{project}/{service}");
-    let base = format!("/service/{project}/{service}");
-    let content = html! {
-        h1 { "Redémarrer " (name(&key)) " ?" }
-        p class="lede" { "Le service sera coupé quelques secondes. S’il porte le réseau d’autres conteneurs, ils redémarrent aussi." }
-        div class="btns actions" {
-            form method="post" action=(format!("{base}/restart")) { (token()) button class="btn primary" type="submit" { "Redémarrer" } }
-            a class="btn" href=(base) { "Annuler" }
-        }
-    };
-    Ok(layout(&app, "/services", "Redémarrer", needs(&app)?, content))
+pub(super) async fn restart(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>, headers: HeaderMap) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    update::restart(&app, &format!("{project}/{service}")).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub(super) async fn restart(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>, Form(form): Fields) -> Result<Response, Failure> {
-    if let Some(no) = refused(&form) {
+#[derive(Deserialize, Default)]
+pub(super) struct Bump {
+    #[serde(default)]
+    tag: Option<String>,
+}
+
+/// Changes the image tag written in the compose file to the proposed (or requested) one.
+pub(super) async fn bump(
+    State(app): State<Arc<App>>,
+    Path((project, service)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(form): Json<Bump>,
+) -> Reply {
+    if let Some(no) = refused(&headers) {
         return Ok(no);
     }
     let key = format!("{project}/{service}");
-    update::restart(&app, &key).await?;
-    Ok(Redirect::to(&format!("/service/{key}")).into_response())
-}
-
-pub(super) async fn save_service(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>, Form(form): Fields) -> Result<Response, Failure> {
-    if let Some(no) = refused(&form) {
-        return Ok(no);
-    }
-    let key = format!("{project}/{service}");
-    let back = format!("/service/{key}");
     if !app.store.known()?.iter().any(|k| k.key == key) {
-        return Ok((StatusCode::NOT_FOUND, "Service inconnu.").into_response());
+        return Ok(error(StatusCode::NOT_FOUND, "Service inconnu."));
+    }
+    match update::bump(&app, &project, &service, form.tag.as_deref()).await {
+        Ok(id) => reply(&app, json!({ "id": id })),
+        Err(e) => Ok(error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}"))),
+    }
+}
+
+pub(super) async fn save_service(
+    State(app): State<Arc<App>>,
+    Path((project, service)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(form): Fields,
+) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    let key = format!("{project}/{service}");
+    if !app.store.known()?.iter().any(|k| k.key == key) {
+        return Ok(error(StatusCode::NOT_FOUND, "Service inconnu."));
     }
     let notes_value = field(&form, "notes");
     let notes_setting = if notes_value.is_empty() {
@@ -112,7 +108,7 @@ pub(super) async fn save_service(State(app): State<Arc<App>>, Path((project, ser
     } else {
         match notes::repo_slug(&format!("github:{}", notes_value.trim_start_matches("github:"))) {
             Some(slug) => format!("github:{slug}"),
-            None => return Ok(invalid(&back, "La source des notes s’écrit owner/repo.")),
+            None => return Ok(error(StatusCode::UNPROCESSABLE_ENTITY, "La source des notes s’écrit owner/repo.")),
         }
     };
     let mut values = vec![
@@ -126,7 +122,15 @@ pub(super) async fn save_service(State(app): State<Arc<App>>, Path((project, ser
     let services = table(vec![(key.as_str(), toml::Value::Table(table(values)))]);
     let change = table(vec![("services", toml::Value::Table(services))]);
     Ok(match config::save_overrides(&app.config_path, change) {
-        Ok(()) => saved(&app, &back, ""),
-        Err(e) => invalid(&back, &format!("{e:#}")),
+        Ok(()) => saved(&app, ""),
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}")),
     })
+}
+
+fn lane_code(lane: Lane) -> &'static str {
+    match lane {
+        Lane::Auto => "auto",
+        Lane::Ask => "ask",
+        Lane::Never => "never",
+    }
 }

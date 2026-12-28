@@ -33,6 +33,9 @@ impl Store {
             db.execute("DELETE FROM new_tags WHERE key=?1", [key])?;
             db.execute("DELETE FROM sources WHERE key=?1", [key])?;
         }
+        if !gone.is_empty() {
+            self.changed();
+        }
         Ok(gone)
     }
 
@@ -49,6 +52,7 @@ impl Store {
             "INSERT OR REPLACE INTO sources (key, image_id, kind, repo, checked_at) VALUES (?1,?2,?3,?4,?5)",
             params![key, s.image_id, s.kind, s.repo, s.checked_at],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -60,12 +64,14 @@ impl Store {
                health=?8, state=?9, seen_at=?10",
             params![c.key(), c.name, c.image_id, c.image_ref, c.version, c.revision, c.source, c.health, c.state, now],
         )?;
+        self.changed();
         Ok(())
     }
 
     pub fn deploy_started(&self, name: &str, now: i64) -> Result<i64> {
         let db = self.db();
         db.execute("INSERT INTO deploys (name, at) VALUES (?1,?2)", params![name, now])?;
+        self.changed();
         Ok(db.last_insert_rowid())
     }
 
@@ -74,6 +80,7 @@ impl Store {
             "UPDATE deploys SET finished_at=?2, outcome=?3, detail=?4 WHERE id=?1",
             params![id, now, outcome, detail],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -95,11 +102,13 @@ impl Store {
                announced=CASE WHEN latest=?3 THEN announced ELSE 0 END, latest=?3",
             params![tag.key, tag.current, tag.latest, now],
         )?;
+        self.changed();
         Ok(())
     }
 
     pub fn clear_new_tag(&self, key: &str) -> Result<()> {
         self.db().execute("DELETE FROM new_tags WHERE key=?1", [key])?;
+        self.changed();
         Ok(())
     }
 
@@ -114,6 +123,7 @@ impl Store {
 
     pub fn tags_announced(&self) -> Result<()> {
         self.db().execute("UPDATE new_tags SET announced=1", [])?;
+        self.changed();
         Ok(())
     }
 
@@ -123,6 +133,7 @@ impl Store {
              VALUES (?1,?2,?3,?4,?5,?6)",
             params![update_id, c.position, c.at, c.result, c.restarts, c.health],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -144,6 +155,7 @@ impl Store {
         }
         // shortcut: a week of raw samples is enough to calibrate thresholds; aggregate if they get used longer.
         db.execute("DELETE FROM samples WHERE at < ?1", [now - 7 * 86400])?;
+        self.changed();
         Ok(())
     }
 }

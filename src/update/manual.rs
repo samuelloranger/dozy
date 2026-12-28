@@ -1,6 +1,6 @@
 //! What the owner asks for: roll back, restart, keep aside.
 
-use super::compose::{release_hold, remember, switch, with_dependents};
+use super::compose::{release_hold, remember, switch_update, with_dependents};
 use super::{containers, lock, stopping};
 use crate::docker::{self, Project};
 use crate::{App, now};
@@ -30,7 +30,7 @@ pub async fn rollback_locked(app: &App, id: i64, reason: &str) -> Result<()> {
     docker::image(&u.from_image).await.context("the previous image is gone")?;
     let project = Project::from(c);
     let services = with_dependents(&containers, c);
-    switch(&project, &u.from_image, &u.image_ref, &services).await?;
+    switch_update(&project, &u, false, &services).await?;
     remember(app, &project.name, &services).await?;
     app.store.set_status(id, "rolled_back", Some(reason), now())?;
     release_hold(&u.key).await;

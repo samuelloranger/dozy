@@ -1,0 +1,56 @@
+//! What every answer of the API shares: the frame's data, errors and the rows shown in tables.
+
+use super::queries::needs;
+use super::security::csrf;
+use crate::App;
+use crate::notify::{name, version};
+use crate::store::{Deploy, Update};
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde_json::{Value, json};
+
+pub(super) struct Failure(anyhow::Error);
+impl<E: Into<anyhow::Error>> From<E> for Failure {
+    fn from(e: E) -> Self {
+        Failure(e.into())
+    }
+}
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        eprintln!("page: {:#}", self.0);
+        error(StatusCode::INTERNAL_SERVER_ERROR, "Page indisponible. Voir le journal de Dozy.")
+    }
+}
+pub(super) type Reply = Result<Response, Failure>;
+
+pub(super) fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "error": message }))).into_response()
+}
+
+/// A page's data, with what the frame around it shows and the token its forms send back.
+pub(super) fn reply(app: &App, mut data: Value) -> Reply {
+    data["shell"] = json!({
+        "needs": needs(app)?,
+        "checked_at": app.store.meta("last_event_at")?.and_then(|v| v.parse::<i64>().ok()),
+        "update_at": app.config.update_at,
+        "csrf": csrf(),
+    });
+    Ok(Json(data).into_response())
+}
+
+pub(super) fn row(u: &Update) -> Value {
+    json!({
+        "id": u.id,
+        "key": u.key,
+        "name": name(&u.key),
+        "version": version(u),
+        "state": u.status,
+        "status": if u.scheduled() { "scheduled" } else { &u.status },
+        "applied_at": u.applied_at,
+    })
+}
+
+pub(super) fn deploy(d: &Deploy) -> Value {
+    json!({ "name": d.name, "at": d.at, "outcome": d.outcome, "detail": d.detail })
+}

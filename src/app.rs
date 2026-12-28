@@ -20,6 +20,10 @@ pub struct App {
     pub summarizing: tokio::sync::Mutex<()>,
     /// One look for new images at a time.
     pub running: tokio::sync::Mutex<()>,
+    /// One manual bump at a time: pulling and recording a tag is short and serialized.
+    pub bumping: tokio::sync::Mutex<()>,
+    /// Checks started from the page that have not finished yet: a service key, or `*` for all.
+    pub checking: std::sync::Mutex<HashSet<String>>,
     /// Updates waiting for their backup to finish, then being applied.
     pub backing_up: std::sync::Mutex<HashSet<i64>>,
     /// One run of the backup command at a time.
@@ -28,6 +32,8 @@ pub struct App {
     pub stopping: AtomicBool,
     /// Signalled by the settings page: stop cleanly and let the service manager start again.
     pub reload: tokio::sync::Notify,
+    /// VAPID keys for Web Push, stable across restarts.
+    pub vapid: crate::push::Vapid,
 }
 
 pub fn now() -> i64 {
@@ -42,6 +48,7 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
     let config = Config::load(&path)?;
     let brain = Brain::load(&path.with_file_name("brain.toml"))?;
     let store = Store::open(&config.data_dir.join("dozy.db"))?;
+    let vapid = crate::push::Vapid::load_or_create(&store)?;
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(3)).build()?;
     // Configured but unreadable means refusing to start, never serving without it.
     let proxy_secret = match &config.proxy_secret {
@@ -57,9 +64,12 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         proxy_secret,
         summarizing: Default::default(),
         running: Default::default(),
+        bumping: Default::default(),
+        checking: Default::default(),
         backing_up: Default::default(),
         backup_run: Default::default(),
         stopping: AtomicBool::new(false),
         reload: Default::default(),
+        vapid,
     })
 }

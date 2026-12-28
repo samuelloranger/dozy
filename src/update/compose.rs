@@ -1,7 +1,9 @@
 //! Recreating services: moving a tag, asking compose, then reading what really runs.
 
 use super::containers;
+use super::edit;
 use crate::docker::{self, Container, Project};
+use crate::store::Update;
 use crate::{App, now};
 use anyhow::Result;
 use std::collections::BTreeMap;
@@ -28,8 +30,22 @@ pub(super) fn with_dependents<'a>(containers: &'a BTreeMap<String, Container>, o
     services
 }
 
-/// Points the tag at `image` and recreates the service. Never pulls, never touches dependencies.
-pub(super) async fn switch(project: &Project, image: &str, reference: &str, services: &[&str]) -> Result<()> {
+/// Puts the update's image under its reference, edits the compose tag for a manual bump, and
+/// recreates the services. Never pulls, never touches dependencies.
+pub(super) async fn switch_update(project: &Project, u: &Update, target: bool, services: &[&str]) -> Result<()> {
+    let service = u.key.split_once('/').map_or(u.key.as_str(), |(_, service)| service);
+    let (image, reference) = if target {
+        (&u.to_image, u.to_ref.as_deref().unwrap_or(&u.image_ref))
+    } else {
+        (&u.from_image, u.image_ref.as_str())
+    };
+    if let Some(new_ref) = &u.to_ref {
+        if target {
+            edit::point(project, service, &u.image_ref, new_ref).await?;
+        } else {
+            edit::point(project, service, new_ref, &u.image_ref).await?;
+        }
+    }
     docker::tag(image, reference).await?;
     let mut args = vec!["up", "-d", "--no-deps", "--pull", "never"];
     args.extend(services);

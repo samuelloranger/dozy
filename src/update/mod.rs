@@ -1,17 +1,21 @@
 //! The only part of Dozy that changes Docker: fetch, apply, go back, restart, deploy.
-//! It never edits a compose file: it moves a local tag and asks compose to recreate.
+//! It moves local tags and asks compose to recreate; a written tag is only changed when the
+//! owner asks for it from the service page, by editing that one value in the compose file.
 
 mod apply;
 mod backup;
+mod bump;
 mod check;
 mod compose;
 mod deploy;
+mod edit;
 mod manual;
 mod recover;
 mod rules;
 
 pub use apply::{apply, preflight};
 pub use backup::back_up_and_apply;
+pub use bump::bump;
 pub use check::{Mode, run};
 pub use compose::release_hold;
 pub use deploy::deploy;

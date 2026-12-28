@@ -22,6 +22,7 @@ impl Store {
                 new.revision, new.source, applied_at, now
             ],
         )?;
+        self.changed();
         Ok(db.last_insert_rowid())
     }
 
@@ -38,6 +39,28 @@ impl Store {
                 u.to_revision, u.source, now, u.target_digest
             ],
         )?;
+        self.changed();
+        Ok(db.last_insert_rowid())
+    }
+
+    /// A tag bump the owner asked for, waiting to be applied. It supersedes anything older on
+    /// the same service, and keeps both references so a rollback can restore the compose file.
+    pub fn add_bump(&self, u: &Update, now: i64) -> Result<i64> {
+        let db = self.db();
+        db.execute(
+            "UPDATE updates SET status='superseded', decided_at=?2 WHERE key=?1 AND status IN ('watching','pending','held')",
+            params![u.key, now],
+        )?;
+        db.execute(
+            "INSERT INTO updates (key, image_ref, to_ref, from_image, to_image, from_version, to_version, from_revision,
+               to_revision, source, applied_at, detected_at, status, reason, origin, target_digest)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11,'pending','asked by the owner','manual',?12)",
+            params![
+                u.key, u.image_ref, u.to_ref, u.from_image, u.to_image, u.from_version, u.to_version, u.from_revision,
+                u.to_revision, u.source, now, u.target_digest
+            ],
+        )?;
+        self.changed();
         Ok(db.last_insert_rowid())
     }
 
@@ -47,6 +70,7 @@ impl Store {
             "UPDATE updates SET status=?2, reason=?3, decided_at=?4 WHERE id=?1",
             params![id, status, reason, now],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -57,6 +81,7 @@ impl Store {
                next_checkpoint=0, stop_requested=0, probe_failures=0, probe_successes=0 WHERE id=?1",
             params![id, now],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -72,6 +97,7 @@ impl Store {
             "UPDATE updates SET status='applying', reason=NULL, last_error=NULL, decided_at=?3, project=?2 WHERE id=?1",
             params![id, project, now],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -81,6 +107,7 @@ impl Store {
 
     pub fn set_error(&self, id: i64, error: &str) -> Result<()> {
         self.db().execute("UPDATE updates SET last_error=?2 WHERE id=?1", params![id, error])?;
+        self.changed();
         Ok(())
     }
 
@@ -139,6 +166,7 @@ impl Store {
                 u.decided_at, u.log_excerpt
             ],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -149,6 +177,7 @@ impl Store {
                attempts=?8, enriched=?9 WHERE id=?1",
             params![u.id, u.notes_url, u.notes_kind, u.summary, u.risk, breaking, u.brain_error, u.attempts, done],
         )?;
+        self.changed();
         Ok(())
     }
 

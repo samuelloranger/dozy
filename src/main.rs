@@ -10,6 +10,7 @@ mod notes;
 mod notify;
 mod observe;
 mod policy;
+mod push;
 mod registry;
 mod sources;
 mod store;

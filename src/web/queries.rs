@@ -1,4 +1,4 @@
-//! What the pages ask of the store and the configuration. No HTML here.
+//! What the pages ask of the store and the configuration.
 
 use crate::store::{Known, Update};
 use crate::{App, notes, now};
