@@ -17,15 +17,20 @@ export default defineConfig({
     nav: [
       { text: "Guide", link: "/getting-started" },
       { text: "Configuration", link: "/configuration" },
-      { text: "Self-update", link: "/self-update" },
+      { text: "CLI", link: "/cli" },
     ],
     sidebar: [
       {
         text: "Guide",
         items: [
           { text: "Getting started", link: "/getting-started" },
+          { text: "How it works", link: "/how-it-works" },
           { text: "Configuration", link: "/configuration" },
+          { text: "Notifications", link: "/notifications" },
+          { text: "Security model", link: "/security" },
           { text: "Self-update", link: "/self-update" },
+          { text: "CLI reference", link: "/cli" },
+          { text: "FAQ", link: "/faq" },
         ],
       },
     ],
