@@ -3,7 +3,7 @@
 // Usage: cargo build && bun tests/ui.ts
 // Set DOZY_CHROME to a Chromium/Chrome binary if Playwright's cache is not present.
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -49,7 +49,12 @@ const sleep = (ms: number) => Bun.sleep(ms);
 const root = mkdtempSync(join(tmpdir(), "dozy-ui-"));
 const stacks = join(root, "stacks");
 const dataDir = join(root, "data");
+const binDir = join(root, "bin");
 mkdirSync(stacks, { recursive: true });
+mkdirSync(binDir, { recursive: true });
+const dockerStub = join(binDir, "docker");
+await Bun.write(dockerStub, "#!/bin/sh\nif [ \"$1\" = ps ]; then exit 0; fi\necho \"unexpected docker command: $*\" >&2\nexit 1\n");
+chmodSync(dockerStub, 0o755);
 const port = freePort();
 const base = `http://127.0.0.1:${port}`;
 const toml = join(root, "dozy.toml");
@@ -217,6 +222,7 @@ try {
   server = Bun.spawn([binary, "--config", toml, "serve"], {
     stdout: Bun.file(serverLog),
     stderr: Bun.file(serverLog),
+    env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
   });
   await waitHttp(`${base}/api/home`);
   seed();
