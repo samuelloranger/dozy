@@ -323,6 +323,7 @@ try {
   await waitFor("services all tab cleared query", `location.search === '' && ${mainText}.includes('demo/nginx') && ${mainText}.includes('demo/worker')`);
 
   await followLink("/service/demo/nginx");
+  console.log("service detail navigation", await evaluate(`JSON.stringify({ href: location.href, title: document.title, main: ${mainText} })`));
   await waitText("Réglages de ce service");
   await waitFor("service detail has no skeleton", "document.querySelectorAll('.sk').length === 0");
   const serviceDetailText: string = await evaluate(mainText);
