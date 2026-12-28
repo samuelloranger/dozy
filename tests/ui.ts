@@ -131,13 +131,13 @@ const mainText = `(document.querySelector('main')?.innerText ?? '').replace(/\\s
 let nextId = 0;
 const pending = new Map<number, (message: any) => void>();
 
-async function send(method: string, params: Record<string, unknown> = {}) {
+async function send(method: string, params: Record<string, unknown> = {}, timeoutMs = 10_000) {
   const id = ++nextId;
   return new Promise<any>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`CDP timeout: ${method}`));
-    }, 10_000);
+    }, timeoutMs);
     pending.set(id, (message) => {
       clearTimeout(timer);
       resolve(message);
@@ -171,8 +171,18 @@ async function waitFor(label: string, expression: string, timeout = 5000) {
 
 async function open(path: string) {
   errors.length = 0;
-  await send("Page.navigate", { url: `${base}${path}` });
-  await waitFor(`${path} loaded`, "document.readyState === 'complete'");
+  const expected = `${base}${path}`;
+  try {
+    await send("Page.navigate", { url: expected }, 3000);
+  } catch (error) {
+    const reached = await waitFor(
+      `${path} navigation`,
+      `location.href === ${JSON.stringify(expected)}`,
+      5000,
+    ).then(() => true, () => false);
+    if (!reached) throw error;
+  }
+  await waitFor(`${path} loaded`, `document.readyState === 'complete' && location.href === ${JSON.stringify(expected)}`);
 }
 
 async function waitText(text: string, timeout = 5000) {
