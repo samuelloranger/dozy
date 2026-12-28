@@ -1,100 +1,180 @@
-# Dozy
+<p align="center">
+  <img src="assets/owl.svg" width="96" alt="Dozy owl logo" />
+</p>
 
-Dozes, with one eye open: it watches your Docker Compose services, notices when an image changes,
-summarizes what is new and gives a verdict after watching for 23 hours.
+<h1 align="center">Dozy</h1>
 
-## Updates
+<p align="center">Container updates, watched with one eye open.</p>
 
-Without `update_at`, Dozy only observes. With it, once a day Dozy pulls the images of running services,
-summarizes what is new **before** applying, keeps the previous image in a stopped `dozy-hold-*` container
-and recreates the service. It waits for you on a major version, a breaking change, or missing backup.
-A stateless service that fails right away is rolled back. Compose files are never edited without your ask.
-With `backup_command` set, the page of an update whose dump is too old offers to back up first.
-What counts is a recent dump of that service, even when the command reports an error elsewhere, so a
-dump must only take its final name once it is complete.
+Dozy watches Docker Compose services, finds new images, gathers release notes, and checks whether
+an update stayed healthy. It can apply safe updates on a schedule, wait for your approval, or leave
+the image untouched.
 
-```sh
-dozy update --dry-run    # what the next run would do
-dozy apply 12            # an update that waits (also a button on the page)
-dozy rollback 12
-```
+## What it does
 
-`[[webhooks]]` entries deploy a project on `POST /api/webhooks/trigger/<token>` (only the token's SHA-256
-is configured).
+- **Watches your Compose stacks.** Tracks running services, image changes, health checks, restart
+  loops, and optional HTTP probes.
+- **Explains image updates.** Collects release notes and changes, then asks an optional summarizer
+  for a risk assessment. Without a summarizer, Dozy still records changes and reports failures.
+- **Applies updates carefully.** Choose automatic, approval-required, or excluded update lanes.
+  Major versions, breaking-change assessments, immature images, and missing backups can hold an
+  update for review.
+- **Checks the result over time.** Watches updates through configurable checkpoints and records a
+  verdict backed by health checks or probes. The default final checkpoint is 23 hours after apply.
+- **Keeps recovery close.** Preserves the previous image for rollback. Stateful services require a
+  recent dump before an update can apply.
+- **Gives you a web app.** The Svelte interface supports checks, approvals, rollback, service
+  settings, compose tag bumps, deployment webhooks, and an installable PWA.
+- **Sends alerts.** Delivers daily digests and update or deploy results through ntfy and Web Push.
 
 ## Install
 
+Build from source with Rust, Bun, Docker Engine, and the Docker Compose plugin installed:
+
 ```sh
-cargo build --release && install -m 755 target/release/dozy ~/.local/bin/
+git clone https://github.com/samuelloranger/dozy.git
+cd dozy
+cargo build --release
+install -Dm755 target/release/dozy ~/.local/bin/dozy
 mkdir -p ~/.config/dozy
-cp examples/dozy.toml examples/brain.toml ~/.config/dozy/   # then edit them
-dozy check && dozy status
+cp examples/dozy.toml examples/brain.toml ~/.config/dozy/
 ```
 
-Run `dozy serve` as a systemd user service (see `examples/dozy.service`). The page has no login of
-its own: keep it on a private address, or put it behind a reverse proxy that authenticates and set
-`auth_header`.
+Edit `~/.config/dozy/dozy.toml` and set `stacks_dir` to the directory containing the Compose
+projects Dozy should watch. Then run an initial check and start the service:
 
-## In the page
+```sh
+dozy check
+dozy status
+dozy serve
+```
 
-The page is a Svelte app built by `build.rs` and embedded in the binary; a server-sent events stream
-refreshes the open view whenever Dozy's store changes. Check now (all or one service), apply or hold an
-update, roll back, read a service's journal, restart it, bump a written tag in the compose file, and
-change its lane, probe, notes source and ripening delay. Global settings and the summarizer are editable
-too; they are written to `overrides.toml` and `brain.toml`, and Dozy restarts to apply them.
+For a persistent systemd user service, install the included unit and enable it:
 
-`min_age = "3d"` makes an image wait before Dozy applies it by itself. A version written in the compose
-file is never changed by itself: a newer one is reported on the service page, where **Passer à X** edits
-that one `image:` tag in the compose file, validates it with `docker compose config`, pulls the new
-tag, recreates the service and watches it like any other update. Rollback puts the old tag back in the
-compose file. Stopping Dozy waits for a recreation in progress, and an interrupted one is finished or
-undone at the next start. `/healthz` answers 503 once observation stops.
+```sh
+mkdir -p ~/.config/systemd/user
+cp examples/dozy.service ~/.config/systemd/user/dozy.service
+systemctl --user daemon-reload
+systemctl --user enable --now dozy
+```
 
-## Installed app and notifications
+Dozy reads `dozy.toml` and `brain.toml` from `~/.config/dozy/` by default. Set `DOZY_CONFIG` or
+pass `--config /path/to/dozy.toml` to use another location.
 
-The page is an installable PWA: `/manifest.webmanifest`, `/sw.js`, `/apple-touch-icon.png`,
-`/assets/icons/*` and `/assets/owl.svg` are served without login so the browser (and iOS when adding to
-the Home Screen) can fetch them. Keep those paths public in the reverse proxy; pages and `/api/*` stay
-protected. The service worker caches the shell and assets for offline display and handles `push` and
-`notificationclick`.
+## Configure updates
 
-Notifications go to ntfy and to installed devices over Web Push. VAPID keys are generated on first
-start and kept in the database (`meta.vapid_private_key`); subscriptions live in `push_subscriptions`.
-Réglages → Notifications activates or disables notifications on the current device and sends a test.
-On iPhone and iPad, notifications only work from the Home Screen app (Share → Add to Home Screen,
-iOS 16.4+), so Safari shows the install instructions until Dozy is opened from its icon. Notifications
-mirror the ntfy events (daily digest, update failure, incomplete backup, deploy result) and are sent
-even without `[ntfy]`; subscriptions answered with HTTP 404/410 are removed automatically.
+Dozy is observation-only when `update_at` is unset. Add a daily update time to enable scheduled
+pulls and applies:
 
-## Summarizer (`brain.toml`)
+```toml
+stacks_dir = "/srv/stacks"
+listen = "127.0.0.1:7430"
+update_at = "07:30"
+default_lane = "ask" # auto, ask, or never
+min_age = "3d"
+```
 
-| `backend` | Needs |
-|---|---|
-| `none` (default) | nothing: verdicts and alerts only |
-| `openai` | any OpenAI-compatible API (LocalAI, llama.cpp, Ollama, Groq, …); no tools are ever sent |
-| `opencode` | the `opencode` CLI; it runs with every permission denied, checked once per version |
+Per-service settings use the Compose project and service name:
 
-`dozy test-brain` sends booby-trapped sample notes and shows what comes back.
+```toml
+[services."media/jellyfin"]
+probe = "http://127.0.0.1:8096/health"
+notes = "github:jellyfin/jellyfin"
+lane = "auto"
+min_age = "2d"
+```
 
-## Verdicts
+For a stateful service, configure a backup directory and a service-specific dump prefix. Dozy only
+applies an update when it finds a recent dump; `backup_command` lets the web app create one before
+applying:
 
-| Verdict | Meaning |
-|---|---|
-| healthy | a healthcheck or a probe succeeded over the whole window |
-| stable, untested | nothing wrong seen, nothing proves it works |
-| failed | exit, restart loop, out of memory, unhealthy, dead probe |
-| stopped | someone asked for the stop |
+```toml
+backup_dir = "/srv/backups"
+backup_max_age = "24h"
+backup_command = ["/srv/backup.sh"]
 
-## Tests
+[services."media/jellyfin"]
+backup = "jellyfin_"
+```
+
+The complete examples are in [`examples/dozy.toml`](examples/dozy.toml) and
+[`examples/brain.toml`](examples/brain.toml). Settings changed in the web app are stored in
+`overrides.toml`; summarizer settings are stored in `brain.toml`.
+
+For deployment hooks, configure the Compose project and services to start. Store only the SHA-256
+digest of the hook token:
+
+```toml
+[[webhooks]]
+name = "deploy-site"
+token_sha256 = "<sha256 digest of the token>"
+project = "site"
+services = ["migrate", "web"]
+```
+
+Send `POST /api/webhooks/trigger/<token>` to start the deploy and record its result. For ntfy,
+configure `[ntfy]` with `url` and `topic`, and keep its access token in an environment variable or a
+separate token file rather than in the TOML file.
+
+## Summarizer
+
+Set `backend` in `brain.toml`:
+
+| Backend | Setup |
+| --- | --- |
+| `none` (default) | No model needed. Dozy still observes and reports. |
+| `openai` | Any OpenAI-compatible API. Set `base_url`, `model`, and optionally `api_key_env`. |
+| `opencode` | The `opencode` CLI and a configured model. Dozy runs it with permissions denied. |
+
+Dozy treats model output as a reason to be more cautious; it cannot authorize an update or run
+tools. Use `dozy test-brain` to send sample notes through the configured summarizer.
+
+## Web app and access
+
+The page is served by `dozy serve` on `127.0.0.1:7430` by default. To expose it through a reverse
+proxy, configure the proxy to authenticate users and set `auth_header` to the header it supplies.
+Set `proxy_secret` as well so containers cannot forge that login header; the proxy must add it as
+`X-Dozy-Proxy`.
+
+The PWA install endpoints (`/manifest.webmanifest`, `/sw.js`, `/apple-touch-icon.png`,
+`/assets/icons/*`, and `/assets/owl.svg`) must pass through the proxy without its login redirect so
+browsers can install the app. Keep the web pages and other `/api/*` routes behind authentication.
+`/healthz` and `/api/webhooks/trigger/<token>` are public machine endpoints; use a strong webhook
+token and keep its SHA-256 digest in the configuration.
+
+The PWA caches its app shell for offline display. Web Push works in supported browsers; on iPhone
+and iPad with iOS 16.4 or later, install Dozy from Safari with **Share → Add to Home Screen** first.
+Configure `[ntfy]` for ntfy alerts; installed devices can receive Web Push without ntfy.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `dozy serve` | Observe services, send notifications, and serve the web app. |
+| `dozy check` | Run one observation and summarization cycle. |
+| `dozy update --check` | Find updates and record them without applying. |
+| `dozy update --dry-run` | Show what an update run would do. |
+| `dozy update` | Find updates and apply those allowed by policy. |
+| `dozy apply <id>` / `dozy hold <id>` | Apply or hold a waiting update. |
+| `dozy release <id>` / `dozy rollback <id>` | Re-propose or roll back an update. |
+| `dozy status` | Show watched services and their current state. |
+| `dozy digest --send` | Send the daily digest now. |
+
+The web app also lets you bump a written image tag. Dozy validates the edited Compose project,
+pulls the tag, recreates the service, and watches it through the same update flow. Rollback restores
+the previous tag.
+
+## Development
 
 ```sh
 cargo test
-cargo build && bun tests/e2e.ts      # injected failures: every one must be caught
-cargo build && bun tests/ui.ts       # views, tabs, SSE, offline banner, PWA and Web Push API in Chromium
-bun tests/update.ts                  # apply, bump a written tag, wait, roll back, webhooks, on a throwaway registry
+cargo build && bun tests/e2e.ts
+cargo build && bun tests/ui.ts
+bun tests/update.ts
 ```
 
-The end-to-end test starts containers that crash on purpose; other monitoring tools on the same
-host will see them.
+The end-to-end suites start containers that intentionally fail. Run them on a host where those
+test containers will not interfere with other monitoring tools.
 
-The web page and messages are in French. Bundled font: IBM Plex Sans (SIL OFL 1.1).
+The original [design notes](docs/specs/2026-12-22-dozy-design.md) are kept as project history;
+this README describes the current implementation.
