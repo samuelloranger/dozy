@@ -35,6 +35,40 @@ pub(super) fn when(at: i64) -> String {
     }
 }
 
+/// Docker's and the summarizer's words, said in French.
+pub(super) fn word(code: &str) -> &str {
+    match code {
+        "running" => "en marche",
+        "exited" => "arrêté",
+        "restarting" => "redémarre",
+        "created" => "créé",
+        "paused" => "en pause",
+        "dead" => "mort",
+        "healthy" => "en santé",
+        "unhealthy" => "en échec",
+        "starting" => "démarre",
+        "none" => "aucun",
+        "low" => "faible",
+        "high" => "élevé",
+        other => other,
+    }
+}
+
+/// A quote from release notes, without its Markdown link targets.
+pub(super) fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(middle) = rest.find("](") {
+        let Some(end) = rest[middle..].find(')') else { break };
+        let Some(start) = rest[..middle].rfind('[') else { break };
+        out.push_str(&rest[..start]);
+        out.push_str(&rest[start + 1..middle]);
+        rest = &rest[middle + end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub(super) fn pill(status: &str) -> Markup {
     let (class, label) = match status {
         "ok" => ("pill pos", "Saine"),
@@ -56,7 +90,7 @@ pub(super) fn pill(status: &str) -> Markup {
 
 const NAV: [(&str, &str, &str, &str); 4] = [
     ("/", "La relève", "La relève", "M3 18h18M6 18a6 6 0 0 1 12 0M12 5v3"),
-    ("/updates", "Mises à jour", "Historique", "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"),
+    ("/updates", "Mises à jour", "Mises à jour", "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"),
     ("/services", "Services", "Services", "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"),
     ("/settings", "Réglages", "Réglages", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4"),
 ];
@@ -103,5 +137,13 @@ pub(super) fn layout(app: &App, active: &str, title: &str, needs: usize, content
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn links_keep_only_their_text() {
+        assert_eq!(super::plain("fix ([GHSA-1](https://x.test/a)), see [b](u) [c]"), "fix (GHSA-1), see b [c]");
     }
 }

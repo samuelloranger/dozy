@@ -1,7 +1,7 @@
 # Dozy
 
 Dozes, with one eye open: it watches your Docker Compose services, notices when an image changes,
-summarizes what is new and gives a verdict after watching for 24 hours.
+summarizes what is new and gives a verdict after watching for 23 hours.
 
 ## Updates
 

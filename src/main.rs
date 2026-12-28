@@ -11,6 +11,7 @@ mod notify;
 mod observe;
 mod policy;
 mod registry;
+mod sources;
 mod store;
 mod tasks;
 mod update;

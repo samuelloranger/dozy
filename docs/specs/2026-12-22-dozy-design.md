@@ -115,6 +115,8 @@ roule. Le téléchargement se fait hors verrou ; un seul `up` à la fois.
 - Un digest mis en `hold` n'est plus proposé.
 - Les registres privés demandent les identifiants Docker de l'hôte.
 - La source des notes se déclare par service : les labels seuls ne suffisent pas.
+- Les sources sont revérifiées chaque jour et à chaque vérification. Une image bâtie sur la machine
+  n’hérite pas des notes de son image de base.
 
 ## 7. Voies et prudence
 
@@ -157,7 +159,8 @@ Limites écrites dans chaque alerte : le retour d'image ne défait pas une migra
 Ligne de base glissante : état, redémarrages, OOM, healthcheck, plus mémoire, CPU et lignes
 d'erreur **collectés mais sans effet sur le verdict en v1** (à calibrer en phase 1).
 
-Points de contrôle : 10 min, 1 h, 6 h, 24 h.
+Points de contrôle : 10 min, 1 h, 6 h, 23 h (sous 24 h, pour que la passe quotidienne ne saute pas
+un service encore surveillé).
 
 | Résultat | Condition |
 |---|---|

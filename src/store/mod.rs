@@ -4,7 +4,7 @@ mod model;
 mod records;
 mod updates;
 
-pub use model::{Checkpoint, Deploy, Known, NewTag, Update};
+pub use model::{Checkpoint, Deploy, Known, NewTag, Source, Update};
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS samples (key TEXT NOT NULL, at INTEGER NOT NULL, memo
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deploys (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL, finished_at INTEGER, outcome TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS sources (
+  key TEXT PRIMARY KEY, image_id TEXT NOT NULL, kind TEXT NOT NULL, repo TEXT, checked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS new_tags (
   key TEXT PRIMARY KEY, current TEXT NOT NULL, latest TEXT NOT NULL, seen_at INTEGER NOT NULL, announced INTEGER NOT NULL DEFAULT 0);
 ";

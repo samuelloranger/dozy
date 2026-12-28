@@ -3,7 +3,7 @@
 mod sections;
 mod summarizer;
 
-pub use sections::{Github, Ntfy, Service, Webhook};
+pub use sections::{Github, Ntfy, Secret, Service, Webhook};
 pub use summarizer::{Backend, Brain};
 
 use crate::policy::Lane;
@@ -26,6 +26,9 @@ pub struct Config {
     pub public_url: Option<String>,
     /// Header set by the reverse proxy after login. Requests without it are refused.
     pub auth_header: Option<String>,
+    /// A secret the reverse proxy adds as `X-Dozy-Proxy`. Without it anything that reaches the
+    /// listen address, containers included, can forge the login header.
+    pub proxy_secret: Option<Secret>,
     #[serde(default = "default_interval")]
     pub interval: String,
     #[serde(default = "default_checkpoints")]
@@ -72,7 +75,8 @@ fn default_data_dir() -> PathBuf {
 }
 fn default_listen() -> String { "127.0.0.1:7430".into() }
 fn default_interval() -> String { "30s".into() }
-fn default_checkpoints() -> Vec<String> { ["10m", "1h", "6h", "24h"].map(String::from).to_vec() }
+// Under 24 h: a service still under watch is skipped by the daily run.
+fn default_checkpoints() -> Vec<String> { ["10m", "1h", "6h", "23h"].map(String::from).to_vec() }
 fn default_digest_at() -> String { "07:30".into() }
 fn default_language() -> String { "en".into() }
 

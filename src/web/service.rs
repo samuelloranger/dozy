@@ -1,6 +1,6 @@
 //! One service: its journal, its restart button and its own settings.
 
-use super::layout::{Failure, Page, layout, pill};
+use super::layout::{Failure, Page, layout, pill, word};
 use super::queries::{needs, source_of};
 use super::security::{refused, token};
 use super::settings::{Fields, field, invalid, saved, table};
@@ -31,7 +31,7 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
     let base = format!("/service/{project}/{service}");
     let content = html! {
         p class="crumb" { a href="/services" { "Services" } " / " (name(&key)) }
-        div class="title" { h1 { (name(&key)) } span class="pill" { (&known.state) } }
+        div class="title" { h1 { (name(&key)) } span class="pill" { (word(&known.state)) } }
         p class="lede mono" { (&known.image_ref) }
         div class="btns actions" {
             form method="post" action=(format!("{base}/check")) { (token()) button class="btn primary" type="submit" { "Vérifier ce service" } }

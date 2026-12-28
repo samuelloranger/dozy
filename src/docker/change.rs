@@ -60,6 +60,15 @@ impl Project {
             })
             .unwrap_or_default())
     }
+
+    /// The services this project builds on this machine.
+    pub async fn built_services(&self) -> Result<std::collections::HashSet<String>> {
+        let config: Value = serde_json::from_str(&self.compose(&["config", "--format", "json"]).await?)?;
+        Ok(config["services"]
+            .as_object()
+            .map(|services| services.iter().filter(|(_, v)| !v["build"].is_null()).map(|(k, _)| k.clone()).collect())
+            .unwrap_or_default())
+    }
 }
 
 pub async fn pull(reference: &str) -> Result<()> {
@@ -76,6 +85,10 @@ pub async fn hold(name: &str, image_id: &str) -> Result<()> {
     change(&["create".into(), "--name".into(), name.into(), "--label".into(), "dozy.hold=1".into(), image_id.into()], 60)
         .await
         .map(drop)
+}
+
+pub async fn rename(from: &str, to: &str) -> Result<()> {
+    change(&["rename".into(), from.into(), to.into()], 60).await.map(drop)
 }
 
 /// Removes a hold, with the anonymous volumes its image declares. Nothing to remove is fine.

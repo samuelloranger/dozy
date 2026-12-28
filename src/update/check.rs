@@ -9,7 +9,7 @@ use crate::store::{NewTag, Update};
 use crate::version::Version;
 use crate::{App, notify, now, registry};
 use anyhow::{Context, Result, anyhow, bail};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -24,6 +24,11 @@ pub enum Mode {
 /// Look for new images, on every service or on one.
 pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String>> {
     let _running = app.running.try_lock().map_err(|_| anyhow!("a check is already running"))?;
+    if mode != Mode::DryRun
+        && let Err(e) = crate::sources::revalidate(app, only, true).await
+    {
+        eprintln!("sources: {e:#}");
+    }
     let containers = containers(app).await?;
     if let Some(key) = only
         && !containers.contains_key(key)
@@ -64,7 +69,64 @@ pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String
             Err(e) => report.push(format!("{key}: {e:#}")),
         }
     }
+    catch_up(app, &containers, mode, only, &mut report).await;
     Ok(report)
+}
+
+/// Services deployed by webhook are left to it, except when a call was missed: the registry has
+/// a newer image than what runs.
+async fn catch_up(
+    app: &App,
+    containers: &BTreeMap<String, Container>,
+    mode: Mode,
+    only: Option<&str>,
+    report: &mut Vec<String>,
+) {
+    for hook in &app.config.webhooks {
+        if stopping(app) {
+            break;
+        }
+        let keys: Vec<String> = hook.services.iter().map(|s| format!("{}/{s}", hook.project)).collect();
+        if only.is_some_and(|k| !keys.iter().any(|key| key == k)) {
+            continue;
+        }
+        // Deploying recreates them all: one service the owner excluded holds back the whole hook.
+        if keys.iter().any(|k| containers.get(k).is_some_and(|c| lane(app, c) == Lane::Never)) {
+            continue;
+        }
+        let mut newer = false;
+        for c in keys.iter().filter_map(|k| containers.get(k)) {
+            match missed(app, c).await {
+                Ok(found) => newer |= found,
+                Err(e) => report.push(format!("{}: {e:#}", c.key())),
+            }
+        }
+        if !newer {
+            continue;
+        }
+        if mode != Mode::Apply {
+            report.push(format!("{}: a newer image waits for its webhook", hook.name));
+            continue;
+        }
+        let outcome = super::deploy(app, &hook.name).await;
+        report.push(format!("{}: missed webhook caught up, {outcome:?}", hook.name));
+        if let Err(e) = notify::deployed(app, &hook.name, &outcome).await {
+            eprintln!("notification failed: {e:#}");
+        }
+    }
+}
+
+/// A newer image behind the running tag, one the owner has not already rolled back.
+async fn missed(app: &App, c: &Container) -> Result<bool> {
+    if c.image_ref.contains('@') || c.image_ref.starts_with("sha256:") {
+        return Ok(false);
+    }
+    let old = docker::image(&c.image_id).await.context("running image")?;
+    if old.digests.is_empty() {
+        return Ok(false); // built on this machine
+    }
+    let Some((new, _)) = newer_image(app, c, &old).await? else { return Ok(false) };
+    Ok(!app.store.is_refused(&c.key(), &new.id)?)
 }
 
 /// A version written in the compose file never moves by itself: say when a newer one exists.

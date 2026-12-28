@@ -189,6 +189,7 @@ pub(super) async fn test_brain(State(app): State<Arc<App>>, Form(form): Fields) 
         return Ok(no);
     }
     let request = brain::Request { service: "exemple", from: "1.0.0", to: "2.0.0", notes: brain::TEST_NOTES };
+    let _one = app.summarizing.lock().await;
     let started = std::time::Instant::now();
     let outcome = brain::assess(&app.brain, &app.http, &app.store, &app.config.data_dir, &app.config.language, &request).await;
     let content = html! {

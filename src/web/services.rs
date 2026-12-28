@@ -1,6 +1,6 @@
 //! Every service Dozy sees, and what it lacks to judge it.
 
-use super::layout::{Page, layout};
+use super::layout::{Page, layout, when, word};
 use super::queries::{is_blind, needs_attention, source_of};
 use super::widgets::{search, tabs};
 use crate::notify::name;
@@ -34,14 +34,22 @@ pub(super) async fn services(State(app): State<Arc<App>>, Query(query): Query<Ha
                             span class="sub mono" { (&s.image_ref) }
                             @if let Some(t) = newer.iter().find(|t| t.key == s.key) { span class="pill warn" { (t.latest) " disponible" } }
                         }
-                        td { span class="pill" { (&s.state) } }
+                        td { span class="pill" { (word(&s.state)) } }
                         td data-l="Preuve" {
                             @if app.config.services.get(&s.key).is_some_and(|c| c.probe.is_some()) { "Sonde HTTP" }
                             @else if !s.health.is_empty() { "Healthcheck" }
                             @else { span class="pill warn" { "Aucune" } }
                         }
                         td data-l="Notes" class="mono" {
-                            @match source_of(&app, s) { Some(repo) => (repo), None => span class="pill warn" { "À déclarer" } }
+                            @let verified = app.store.source(&s.key)?;
+                            @match (source_of(&app, s), verified.as_ref().map(|v| v.kind.as_str())) {
+                                (Some(repo), _) => (repo),
+                                (None, Some("local")) => "Image bâtie ici",
+                                (None, Some("pinned")) => "Image figée",
+                                (None, Some("none")) => span class="pill warn" { "Aucune trouvée" },
+                                (None, _) => span class="pill warn" { "À déclarer" },
+                            }
+                            @if let Some(v) = &verified { span class="sub" { "revu " (when(v.checked_at)) } }
                         }
                     }
                 }

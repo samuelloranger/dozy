@@ -2,7 +2,7 @@
 
 use super::layout::{Page, layout, pill, when};
 use super::night::night;
-use super::queries::{current_updates, has_proof, is_blind, needs_attention, source_of};
+use super::queries::{current_updates, has_proof, is_blind, lacks_notes, needs_attention};
 use super::security::csrf;
 use super::widgets::{deploy_table, update_table};
 use crate::notify::{name, reason, version};
@@ -16,7 +16,7 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Page {
     let at = now();
     let updates = current_updates(&app, at)?;
     let recent: Vec<Update> =
-        updates.iter().filter(|u| u.happened() && (u.applied_at >= at - 86400 || u.status == "watching")).cloned().collect();
+        updates.iter().filter(|u| u.happened() && u.status != "superseded" && (u.applied_at >= at - 86400 || u.status == "watching")).cloned().collect();
     let attention = needs_attention(&updates, at);
     let verdicts: Vec<&Update> = updates
         .iter()
@@ -124,18 +124,18 @@ fn kpis(recent: &[Update]) -> Markup {
 fn blind_card(app: &App, blind: &[&Known]) -> Markup {
     html! {
                 section class="card" {
-                    header { h2 { "Angles morts" } span { "Ce qui empêche de juger" } }
-                    @if blind.is_empty() { p { "Aucun : chaque service a une preuve de santé et des notes." } }
+                    header { h2 { "Angles morts" } span { "Ce qui empêche de juger, revu chaque jour" } }
+                    @if blind.is_empty() { p { "Aucun : chaque service a une preuve de santé, et des notes quand il y en a." } }
                     dl class="kv" {
                         @for s in blind.iter().take(6) {
                             div {
                                 dt { (name(&s.key)) }
                                 dd {
                                     span class="pill warn" {
-                                        @match (has_proof(app, s), source_of(app, s).is_some()) {
+                                        @match (has_proof(app, s), !lacks_notes(app, s)) {
                                             (false, false) => "Ni sonde ni notes",
                                             (false, true) => "Aucune sonde",
-                                            _ => "Notes à déclarer",
+                                            _ => "Aucunes notes trouvées",
                                         }
                                     }
                                 }
@@ -154,7 +154,7 @@ fn verdicts_card(verdicts: &[&Update]) -> Markup {
             section class="card" {
                 header { h2 { "Verdicts de ce matin" } span { "Fenêtres terminées depuis 24 h" } }
                 @if verdicts.is_empty() {
-                    div class="empty" { b { "Aucun verdict encore" } "Le premier tombe 24 h après une mise à jour." }
+                    div class="empty" { b { "Aucun verdict encore" } "Le premier tombe à la fin de la fenêtre de surveillance." }
                 } @else {
                     (update_table(verdicts))
                 }

@@ -110,3 +110,20 @@ pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
         brain_error: r.get(25)?, attempts: r.get(26)?, origin: r.get(27)?, target_digest: r.get(28)?, last_error: r.get(29)?,
     })
 }
+
+/// Where a service's notes can be read, as last verified.
+#[derive(Debug, Clone)]
+pub struct Source {
+    pub image_id: String,
+    /// `label`, `found`, `none`, `local` (built here) or `pinned` (never moves).
+    pub kind: String,
+    pub repo: Option<String>,
+    pub checked_at: i64,
+}
+
+impl Source {
+    /// No notes, and none to expect: nothing to fix.
+    pub fn not_expected(&self) -> bool {
+        matches!(self.kind.as_str(), "local" | "pinned")
+    }
+}

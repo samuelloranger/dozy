@@ -8,6 +8,8 @@ use anyhow::Result;
 use std::collections::HashMap;
 use watch::watch;
 
+const FORGET_AFTER: i64 = 3600;
+
 pub async fn tick(app: &App, now: i64) -> Result<()> {
     let _lock = update::lock(&app.config.data_dir).await?;
     let interrupted = !app.store.applying()?.is_empty();
@@ -40,6 +42,16 @@ pub async fn tick(app: &App, now: i64) -> Result<()> {
             eprintln!("update seen: {key}");
         }
         app.store.save_service(c, now)?;
+    }
+
+    // Long enough for a recreation or a `down` and `up`; an empty listing proves nothing.
+    if !current.is_empty() {
+        for key in app.store.forget_unseen(now - FORGET_AFTER)? {
+            for u in app.store.watching()?.into_iter().filter(|u| u.key == key) {
+                app.store.set_status(u.id, "stopped", Some("removed"), now)?;
+            }
+            update::release_hold(&key).await;
+        }
     }
 
     for update in app.store.watching()? {

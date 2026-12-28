@@ -1,7 +1,7 @@
 //! The long-running service: the observer, the summaries, the daily update and the daily message.
 
 use crate::update::{self, Mode};
-use crate::{App, config, enrich, notify, now, observe, web};
+use crate::{App, config, enrich, notify, now, observe, sources, web};
 use anyhow::Result;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -85,6 +85,10 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
     let summaries = app.clone();
     tokio::spawn(async move {
         loop {
+            // First: a summary needs to know whether its service's label can be trusted.
+            if let Err(e) = sources::revalidate(&summaries, None, false).await {
+                eprintln!("sources: {e:#}");
+            }
             if let Err(e) = enrich::enrich_pending(&summaries).await {
                 eprintln!("summaries: {e:#}");
             }

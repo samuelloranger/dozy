@@ -1,10 +1,10 @@
 //! Everything around the updates: services, deploys, newer tags, checkpoints, samples.
 
 use super::Store;
-use super::model::{Checkpoint, Deploy, Known, NewTag};
+use super::model::{Checkpoint, Deploy, Known, NewTag, Source};
 use crate::docker::Container;
 use anyhow::Result;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 impl Store {
     pub fn known(&self) -> Result<Vec<Known>> {
@@ -19,6 +19,37 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Drops services not seen since `before`, with their tag notices. Returns their keys.
+    pub fn forget_unseen(&self, before: i64) -> Result<Vec<String>> {
+        let db = self.db();
+        let gone = db
+            .prepare("SELECT key FROM services WHERE seen_at < ?1")?
+            .query_map([before], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        for key in &gone {
+            db.execute("DELETE FROM services WHERE key=?1", [key])?;
+            db.execute("DELETE FROM new_tags WHERE key=?1", [key])?;
+            db.execute("DELETE FROM sources WHERE key=?1", [key])?;
+        }
+        Ok(gone)
+    }
+
+    pub fn source(&self, key: &str) -> Result<Option<Source>> {
+        let db = self.db();
+        let row = db.query_row("SELECT image_id, kind, repo, checked_at FROM sources WHERE key=?1", [key], |r| {
+            Ok(Source { image_id: r.get(0)?, kind: r.get(1)?, repo: r.get(2)?, checked_at: r.get(3)? })
+        });
+        Ok(row.optional()?)
+    }
+
+    pub fn save_source(&self, key: &str, s: &Source) -> Result<()> {
+        self.db().execute(
+            "INSERT OR REPLACE INTO sources (key, image_id, kind, repo, checked_at) VALUES (?1,?2,?3,?4,?5)",
+            params![key, s.image_id, s.kind, s.repo, s.checked_at],
+        )?;
+        Ok(())
     }
 
     pub fn save_service(&self, c: &Container, now: i64) -> Result<()> {

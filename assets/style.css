@@ -69,7 +69,7 @@ h2{font-size:16px;font-weight:600}
 .cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
 
 /* signature: the night. One row per update on a shared axis. */
-.night{--label:112px}
+.night{--label:176px}
 .night .row{display:grid;grid-template-columns:var(--label) minmax(0,1fr);align-items:center;gap:12px;height:34px;width:100%;text-align:left;border-radius:6px}
 .night a.row:hover{background:var(--raised)}
 .night .nm{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
@@ -153,7 +153,10 @@ dialog p{color:var(--muted);margin:6px 0 16px}
   .card{padding:16px}
   .note,td .sub,.card>header span,.legend,.kpis small,.crumb,.axis,.pill{font-size:13px}
   .axis .track span.wide{display:none}
-  .night{--label:100px}.night .nm{font-size:13px}
+  .night{--label:118px}.night .nm{font-size:13px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  td a,.kv a,.crumb a{display:inline-block;padding:8px 0;min-width:44px}
+  .tabs a{height:44px}
+  td:empty{display:none}
   .night .row{height:40px}.night .track i.bar,.night .track i.back{margin-top:3px}.night .track i.tick,.night .track i.end{margin-top:3px}
   .field{grid-template-columns:minmax(0,1fr)}
   table,tbody,tr,td{display:block}

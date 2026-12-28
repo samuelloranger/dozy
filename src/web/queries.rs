@@ -44,7 +44,19 @@ pub(super) fn needs_attention(updates: &[Update], at: i64) -> Vec<&Update> {
 
 pub(super) fn source_of(app: &App, service: &Known) -> Option<String> {
     let configured = app.config.services.get(&service.key).and_then(|s| s.notes.clone());
-    configured.or_else(|| service.source.clone()).and_then(|s| notes::repo_slug(&s))
+    if let Some(configured) = configured {
+        return notes::repo_slug(&configured);
+    }
+    match app.store.source(&service.key).ok().flatten() {
+        Some(verified) => verified.repo,
+        // Not looked at yet: the image's label is all there is.
+        None => service.source.as_deref().and_then(notes::repo_slug),
+    }
+}
+
+/// Notes are missing and could be had.
+pub(super) fn lacks_notes(app: &App, service: &Known) -> bool {
+    source_of(app, service).is_none() && !app.store.source(&service.key).ok().flatten().is_some_and(|s| s.not_expected())
 }
 
 pub(super) fn has_proof(app: &App, service: &Known) -> bool {
@@ -53,5 +65,5 @@ pub(super) fn has_proof(app: &App, service: &Known) -> bool {
 
 /// Dozy cannot judge this one well: no proof of health, or no release notes.
 pub(super) fn is_blind(app: &App, service: &Known) -> bool {
-    !has_proof(app, service) || source_of(app, service).is_none()
+    !has_proof(app, service) || lacks_notes(app, service)
 }

@@ -1,10 +1,11 @@
 //! One update: what changes, the checkpoints, the proof, and the buttons that act on it.
 
-use super::layout::{Failure, layout, pill, when};
+use super::layout::{Failure, layout, pill, plain, when, word};
 use super::queries::needs_attention;
 use super::security::csrf;
 use super::widgets::button;
 use crate::config::Backend;
+use crate::docker;
 use crate::notify::{name, reason, version};
 use crate::store::{Checkpoint, Update};
 use crate::{App, now, update};
@@ -20,6 +21,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         return Ok((StatusCode::NOT_FOUND, "Mise à jour inconnue.").into_response());
     };
     let offsets = app.config.checkpoint_seconds()?;
+    let previous = docker::image(&u.from_image).await.is_ok();
     let done = app.store.checkpoints(u.id)?;
     let busy = app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).contains(&u.id);
     let content = html! {
@@ -27,7 +29,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         p class="crumb" { a href="/" { "La relève" } " / " (name(&u.key)) }
         div class="title" { h1 { (name(&u.key)) " " (version(&u)) } (pill(if u.scheduled() { "scheduled" } else { &u.status })) }
         @if busy { p class="lede" role="status" { "Sauvegarde en cours, la mise à jour suit. La page se rafraîchit toute seule." } }
-        @else { (actions(&app, &u)) }
+        @else { (actions(&app, &u, previous)) }
         @if let Some(code) = &u.reason { p class="lede" { (reason(code)) } }
         @if let Some(error) = u.last_error.as_ref().filter(|_| !busy) {
             p class="alert" role="alert" { "La dernière tentative n’a pas abouti : " (reason(error)) "." }
@@ -49,7 +51,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
 }
 
 /// The buttons that fit the state of the update.
-fn actions(app: &App, u: &Update) -> Markup {
+fn actions(app: &App, u: &Update, previous: bool) -> Markup {
     let stale = app.config.backup_command.is_some()
         && update::stateful(app, &u.key)
         && !update::backup_fresh(app, &u.key);
@@ -64,7 +66,7 @@ fn actions(app: &App, u: &Update) -> Markup {
         @if u.status == "held" {
             div class="btns actions" { (button(u.id, "release", "Reproposer", false)) }
         }
-        @if u.origin == "dozy" && matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested") {
+        @if previous && matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested") {
             div class="btns actions" { (button(u.id, "rollback", "Revenir à la version précédente", false)) }
         }
     }
@@ -77,11 +79,11 @@ fn changes(app: &App, u: &Update) -> Markup {
                         header {
                             h2 { "Ce qui change" }
                             @if u.notes_kind.as_deref() == Some("releases") { span { "Toutes les versions traversées" } }
-                            span { @if u.summary.is_some() { "Résumé écrit par l’IA" } }
+                            span { @if u.summary.is_some() && u.notes_kind.as_deref() != Some("rebuild") { "Résumé écrit par l’IA" } }
                         }
                         @if let Some(summary) = &u.summary {
                             p { (summary) }
-                            @if let Some(risk) = &u.risk { p class="note" { "Risque estimé : " (risk) } }
+                            @if let Some(risk) = &u.risk { p class="note" { "Risque estimé : " (word(risk)) } }
                         } @else if u.notes_kind.as_deref() == Some("none") {
                             div class="empty" { b { "Image changée, aucune note trouvée" } "Déclare la source des notes pour ce service." }
                         } @else if let Some(error) = &u.brain_error {
@@ -107,7 +109,7 @@ fn breaking(u: &Update) -> Markup {
                     @if !u.breaking.is_empty() {
                         section class="card" {
                             header { h2 { "Ce qui peut casser" } span { "Citations exactes des notes" } }
-                            @for quote in &u.breaking { blockquote { "“" (quote) "”" } }
+                            @for quote in &u.breaking { blockquote { "“" (plain(quote)) "”" } }
                         }
                     }
     }
@@ -152,7 +154,7 @@ fn checkpoint_table(app: &App, u: &Update, offsets: &[i64], done: &[Checkpoint])
                                 }
                                 td data-l="Redémarrages" { @match found.and_then(|c| c.restarts) { Some(n) => (n), None => "—" } }
                                 td data-l="Santé" {
-                                    @match found.and_then(|c| c.health.as_deref()) { Some("") => "aucun healthcheck", Some(h) => (h), None => "—" }
+                                    @match found.and_then(|c| c.health.as_deref()) { Some("") => "aucun healthcheck", Some(h) => (word(h)), None => "—" }
                                 }
                             }
                         }

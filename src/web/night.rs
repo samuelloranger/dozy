@@ -10,7 +10,7 @@ pub(super) fn night(updates: &[Update], checkpoints: &[i64], at: i64) -> Markup 
     let x = |t: i64| (t.clamp(low, high) - low) as f64 / (high - low) as f64 * 100.0;
     let span = |a: i64, b: i64| format!("left:{:.2}%;width:{:.2}%", x(a), (x(b) - x(a)).max(0.6));
     let window = *checkpoints.last().unwrap_or(&86400);
-    let mut rows: Vec<&Update> = updates.iter().filter(|u| u.happened() && u.applied() && u.applied_at + window > low).collect();
+    let mut rows: Vec<&Update> = updates.iter().filter(|u| u.happened() && u.applied() && u.status != "superseded" && u.applied_at + window > low).collect();
     rows.sort_by_key(|u| u.applied_at);
     let skip = rows.len().saturating_sub(12);
     html! {

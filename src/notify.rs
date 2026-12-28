@@ -30,6 +30,7 @@ pub fn reason(code: &str) -> &str {
         "healthcheck unhealthy" => "healthcheck en échec",
         "exited on its own" => "s’est arrêté tout seul",
         "probe failing" => "la sonde ne répond plus",
+        "removed" => "service supprimé",
         "seen late" => "vue trop tard pour couvrir la fenêtre",
         "approval required" => "attend ton OK",
         "major version" => "version majeure",
@@ -78,10 +79,10 @@ pub async fn failure(app: &App, u: &Update) -> Result<()> {
         "La remise en route a échoué : vérifie le service maintenant."
     } else if matches!(u.reason.as_deref(), Some("interrupted" | "apply failed")) {
         "L’ancienne image est remise."
-    } else if u.origin == "dozy" {
-        "Rien n’a été annulé : décide sur la page."
+    } else if crate::docker::image(&u.from_image).await.is_ok() {
+        "Rien n’a été annulé : « Revenir à la version précédente » est sur la page."
     } else {
-        "Dozy n’a rien changé."
+        "Rien n’a été annulé, et l’ancienne image n’est plus là."
     };
     let message =
         format!("{} {} : {}. {after}", name(&u.key), version(u), reason(u.reason.as_deref().unwrap_or("échec")));
@@ -108,10 +109,22 @@ pub async fn deployed(app: &App, name: &str, outcome: &Result<String>) -> Result
     }
 }
 
+/// At most `max` characters, ending on a sentence when one is close enough, else on a word.
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max - 1).collect();
+    match head.rfind(". ") {
+        Some(end) if end > head.len() / 2 => head[..=end].to_string(),
+        _ => format!("{}…", head.rsplit_once(' ').map_or(head.as_str(), |(words, _)| words)),
+    }
+}
+
 /// Title, text and priority of the daily message.
 pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
     // Finished one-shot jobs are part of an application's update, not news of their own.
-    let updates: Vec<Update> = updates.iter().filter(|u| u.status != "done").cloned().collect();
+    let updates: Vec<Update> = updates.iter().filter(|u| !matches!(u.status.as_str(), "done" | "superseded")).cloned().collect();
     let updates = updates.as_slice();
     let with = |status: &str| updates.iter().filter(|u| u.status == status).collect::<Vec<_>>();
     let mut failed = with("failed");
@@ -155,7 +168,7 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
         } else if u.notes_kind.as_deref() == Some("none") {
             line.push_str(" : aucune note trouvée");
         }
-        lines.push(line.chars().take(280).collect());
+        lines.push(clip(&line, 280));
     }
     if ordered.len() > 10 {
         lines.push(format!("… et {} autre(s).", ordered.len() - 10));
@@ -200,6 +213,13 @@ pub async fn digest(app: &App, now: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_line_is_cut_between_words() {
+        assert_eq!(clip("court", 20), "court");
+        assert_eq!(clip("Une phrase entière. Une autre qui déborde largement", 30), "Une phrase entière.");
+        assert_eq!(clip("des mots sans aucun point final ici", 22), "des mots sans aucun…");
+    }
 
     #[test]
     fn failures_come_first_and_an_empty_day_still_says_so() {

@@ -13,6 +13,21 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     });
     let configured = app.config.services.get(&u.key).and_then(|s| s.notes.clone());
     u.attempts += 1;
+    if let Some(version) = notes::rebuild(u.from_version.as_deref(), u.to_version.as_deref()) {
+        u.notes_kind = Some("rebuild".into());
+        u.summary = Some(format!(
+            "Reconstruction de l’image : l’application reste en {version}, seul l’emballage change."
+        ));
+        u.risk = Some("none".into());
+        u.brain_error = None;
+        return app.store.save_enrichment(u, true);
+    }
+    // A local build's label describes its base image: those notes would be another project's.
+    if configured.is_none() && app.store.source(&u.key)?.is_some_and(|s| s.kind == "local") {
+        u.notes_kind = Some("none".into());
+        u.brain_error = None;
+        return app.store.save_enrichment(u, true);
+    }
     let found = match notes::fetch(&app.http, token.as_deref(), configured.as_deref(), u).await {
         Ok(found) => found,
         Err(e) => {
@@ -38,6 +53,7 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
         notes: &found.text,
     };
     let language = &app.config.language;
+    let _one = app.summarizing.lock().await;
     match brain::assess(&app.brain, &app.http, &app.store, &app.config.data_dir, language, &request).await {
         Ok(a) => {
             u.summary = Some(a.summary);

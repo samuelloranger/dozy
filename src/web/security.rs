@@ -2,7 +2,8 @@
 
 use crate::App;
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use sha2::{Digest, Sha256};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use maud::{Html as Markup, html};
@@ -11,12 +12,21 @@ use std::io::Read;
 use std::sync::{Arc, OnceLock};
 
 pub(super) async fn require_login(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
-    if let Some(name) = &app.config.auth_header
-        && request.headers().get(name.as_str()).is_none_or(|v| v.is_empty())
-    {
+    if !through_proxy(app.config.auth_header.as_deref(), app.proxy_secret.as_deref(), request.headers()) {
         return (StatusCode::UNAUTHORIZED, "Log in through the reverse proxy.").into_response();
     }
     next.run(request).await
+}
+
+const PROXY_HEADER: &str = "x-dozy-proxy";
+
+fn through_proxy(login: Option<&str>, secret: Option<&str>, headers: &HeaderMap) -> bool {
+    let logged_in = login.is_none_or(|name| headers.get(name).is_some_and(|v| !v.is_empty()));
+    // Digests are compared, so the time taken says nothing about the secret.
+    let vouched = secret.is_none_or(|secret| {
+        headers.get(PROXY_HEADER).is_some_and(|v| Sha256::digest(v.as_bytes()) == Sha256::digest(secret.as_bytes()))
+    });
+    logged_in && vouched
 }
 
 pub(super) async fn security_headers(request: Request, next: Next) -> Response {
@@ -59,4 +69,25 @@ pub(super) fn token() -> Markup {
 pub(super) fn refused(form: &HashMap<String, String>) -> Option<Response> {
     (form.get("csrf").map_or("", |v| v.trim()) != csrf())
         .then(|| (StatusCode::FORBIDDEN, "Recharge la page puis recommence.").into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_forged_login_header_is_not_enough() {
+        let headers = |pairs: &[(&'static str, &str)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(*name, value.parse().unwrap());
+            }
+            map
+        };
+        let gate = |h: &HeaderMap| through_proxy(Some("Remote-User"), Some("s3cret"), h);
+        assert!(!gate(&headers(&[("remote-user", "me")])));
+        assert!(!gate(&headers(&[("remote-user", "me"), (PROXY_HEADER, "wrong")])));
+        assert!(!gate(&headers(&[(PROXY_HEADER, "s3cret")])));
+        assert!(gate(&headers(&[("remote-user", "me"), (PROXY_HEADER, "s3cret")])));
+    }
 }

@@ -57,14 +57,23 @@ pub fn candidates(image_ref: &str, source_label: Option<&str>) -> Vec<String> {
 pub fn tags(version: &str) -> Vec<String> {
     let mut tags = tags_of(version);
     // Repackaged images add their own build suffix (`1.2.3-r0-ls12`): the project's release is `1.2.3`.
-    if let Some((upstream, build)) = version.rsplit_once("-ls")
-        && !build.is_empty()
-        && build.chars().all(|c| c.is_ascii_digit())
-    {
-        let upstream = upstream.rsplit_once("-r").map_or(upstream, |(left, _)| left);
-        tags.extend(tags_of(upstream));
+    if let Some(app) = upstream(version) {
+        tags.extend(tags_of(app));
     }
     tags
+}
+
+/// The application version inside a repackaged one (`4.1.5-r0-ls376` is `4.1.5`).
+fn upstream(version: &str) -> Option<&str> {
+    let (left, build) = version.rsplit_once("-ls")?;
+    let repackaged = !build.is_empty() && build.chars().all(|c| c.is_ascii_digit());
+    repackaged.then(|| left.rsplit_once("-r").map_or(left, |(app, _)| app))
+}
+
+/// The same application, wrapped again: upstream's notes would describe nothing new.
+pub fn rebuild<'a>(from: Option<&str>, to: Option<&'a str>) -> Option<&'a str> {
+    let to = to.and_then(upstream)?;
+    (from.and_then(upstream) == Some(to)).then_some(to)
 }
 
 fn tags_of(version: &str) -> Vec<String> {
@@ -159,6 +168,23 @@ async fn release_of(http: &reqwest::Client, token: Option<&str>, repo: &str, ver
     for tag in tags(version) {
         if let Some(release) = get(http, token, &format!("{repo}/releases/tags/{tag}")).await? {
             return Ok(Some(release));
+        }
+    }
+    Ok(None)
+}
+
+/// The repository guessed from the image name that really has a release for one of `versions`.
+pub async fn discover(
+    http: &reqwest::Client,
+    token: Option<&str>,
+    image_ref: &str,
+    versions: &[&str],
+) -> Result<Option<String>> {
+    for repo in candidates(image_ref, None) {
+        for version in versions {
+            if release_of(http, token, &repo, version).await?.is_some() {
+                return Ok(Some(repo));
+            }
         }
     }
     Ok(None)
@@ -268,6 +294,14 @@ mod tests {
         assert!(reaches_back);
         assert!(!between(&list[..3], "1.0.0", "2.0.0").1);
         assert!(between(&list, "main", "2.0.0").0.is_empty());
+    }
+
+    #[test]
+    fn a_rebuild_keeps_the_application_version() {
+        assert_eq!(rebuild(Some("4.1.5-r0-ls376"), Some("4.1.5-r0-ls377")), Some("4.1.5"));
+        assert_eq!(rebuild(Some("v0.25.242-ls74"), Some("v0.25.257-ls75")), None);
+        assert_eq!(rebuild(Some("1.2.3"), Some("1.2.3")), None);
+        assert_eq!(rebuild(None, Some("4.1.5-r0-ls377")), None);
     }
 
     #[test]

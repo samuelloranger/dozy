@@ -1,11 +1,16 @@
 //! Deploy webhooks: pull the declared services, start them, keep the outcome.
 
+use super::compose::{hold_name, release_hold};
 use super::{containers, lock, stopping};
-use crate::docker::{Container, Project};
+use crate::docker::{self, Container, Project};
 use crate::{App, now};
 use anyhow::{Result, anyhow, bail};
 use std::collections::BTreeMap;
 use std::time::Duration;
+
+fn next_hold(key: &str) -> String {
+    format!("{}-next", hold_name(key))
+}
 
 /// Up and healthy, or a one-shot job that ended well (whatever its healthcheck label says since).
 fn settled(c: &Container) -> bool {
@@ -44,16 +49,40 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
             config_files: Vec::new(),
         });
     let services: Vec<&str> = hook.services.iter().map(String::as_str).collect();
-    let mut pull = vec!["pull", "-q"];
-    pull.extend(&services);
-    project.compose(&pull).await?;
-    // With dependencies, so that one-shot migrations run first.
-    let mut up = vec!["up", "-d"];
-    up.extend(&services);
-    project.compose(&up).await?;
+    let keys: Vec<String> = services.iter().map(|s| format!("{}/{s}", hook.project)).collect();
+    // What runs now is set aside first: after the pull, nothing may name it any more.
+    for key in &keys {
+        if let Some(c) = before.get(key)
+            && let Err(e) = docker::hold(&next_hold(key), &c.image_id).await
+        {
+            eprintln!("keeping the previous image of {key}: {e:#}");
+        }
+    }
+    let started = async {
+        let mut pull = vec!["pull", "-q"];
+        pull.extend(&services);
+        project.compose(&pull).await?;
+        // With dependencies, so that one-shot migrations run first.
+        let mut up = vec!["up", "-d"];
+        up.extend(&services);
+        project.compose(&up).await
+    }
+    .await;
+    // Kept only where the image changed, so that a second "no change" call cannot lose the good one.
+    let now_running = containers(app).await?;
+    for key in &keys {
+        if before.get(key).map(|c| &c.image_id) != now_running.get(key).map(|c| &c.image_id) {
+            release_hold(key).await;
+            if let Err(e) = docker::rename(&next_hold(key), &hold_name(key)).await {
+                eprintln!("keeping the previous image of {key}: {e:#}");
+            }
+        } else {
+            docker::release(&next_hold(key)).await;
+        }
+    }
+    started?;
     drop(held); // the observer records what changed while we wait for health
 
-    let keys: Vec<String> = services.iter().map(|s| format!("{}/{s}", hook.project)).collect();
     let mut after = BTreeMap::new();
     for _ in 0..60 {
         after = containers(app).await?;

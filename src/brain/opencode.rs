@@ -62,6 +62,7 @@ impl Opencode {
                 if let Some(group) = group {
                     let _ = Command::new("kill").args(["-KILL", "--", &format!("-{group}")]).status().await;
                 }
+                let _ = tokio::fs::remove_dir_all(&box_dir).await;
                 bail!("opencode did not answer in time");
             }
         };
