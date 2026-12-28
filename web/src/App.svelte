@@ -3,6 +3,7 @@
   import { apiPost, app, setSaved, startStream } from './lib/state.svelte.js';
   import { when } from './lib/format.js';
   import { setLocale, t } from './lib/i18n.svelte.js';
+  import GlobalSearch from './lib/GlobalSearch.svelte';
   import Icon from './lib/Icon.svelte';
   import Link from './lib/Link.svelte';
   import Toast from './lib/Toast.svelte';
@@ -71,6 +72,7 @@
     </span>
   </div>
   <div class="top">
+    <GlobalSearch />
     <span class="stamp">
       {#if app.shell.checked_at}{t('app.lastRun', { time: when(app.shell.checked_at) })}{:else}{t('app.noRunYet')}{/if}
     </span>

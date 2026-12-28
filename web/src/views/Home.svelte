@@ -8,6 +8,7 @@
   import Night from '../lib/Night.svelte';
   import DeployTable from '../lib/DeployTable.svelte';
   import UpdateTable from '../lib/UpdateTable.svelte';
+  import Icon from '../lib/Icon.svelte';
   import Link from '../lib/Link.svelte';
   import Pill from '../lib/Pill.svelte';
 
@@ -109,51 +110,55 @@
     {/if}
   </p>
 
-  <div class="stack">
-    {#if data.attention.length > 0}
-      <section class="card">
-        <header><h2>{t('home.attention_heading')}</h2></header>
-        {#each data.attention as item (item.id)}
-          <article class="need">
-            <div>
-              <Pill status={item.status} />
-              <h3>{item.name} {item.version}</h3>
-              <p>{item.reason}</p>
-            </div>
-            <div class="btns">
-              <Link href={`/update/${item.id}`} class="btn">
-                {#if item.status === 'pending'}{t('home.view_decide')}{:else}{t('home.view_proof')}{/if}
-              </Link>
-              {#if item.status === 'pending'}
-                <button
-                  class="btn"
-                  type="button"
-                  disabled={holding === item.id}
-                  onclick={() => hold(item.id)}
-                >
-                  {#if holding === item.id}{t('home.holding')}{:else}{t('home.hold')}{/if}
-                </button>
-              {/if}
-            </div>
-          </article>
-        {/each}
-      </section>
-    {/if}
+  {#snippet attentionCard()}
+    <section class="card">
+      <header><h2>{t('home.attention_heading')}</h2></header>
+      {#each data.attention as item (item.id)}
+        <article class="need">
+          <div>
+            <Pill status={item.status} />
+            <h3>{item.name} {item.version}</h3>
+            <p>{item.reason}</p>
+          </div>
+          <div class="btns">
+            <Link href={`/update/${item.id}`} class="btn">
+              {#if item.status === 'pending'}{t('home.view_decide')}{:else}{t('home.view_proof')}{/if}
+            </Link>
+            {#if item.status === 'pending'}
+              <button
+                class="btn"
+                type="button"
+                disabled={holding === item.id}
+                onclick={() => hold(item.id)}
+              >
+                {#if holding === item.id}{t('home.holding')}{:else}{t('home.hold')}{/if}
+              </button>
+            {/if}
+          </div>
+        </article>
+      {/each}
+    </section>
+  {/snippet}
 
+  {#snippet deploysCard()}
     {#if data.deploys.length > 0}
       <section class="card">
         <header><h2>{t('home.deploys_heading')}</h2><span>{t('home.deploys_window')}</span></header>
         <DeployTable deploys={data.deploys} />
       </section>
     {/if}
+  {/snippet}
 
+  {#snippet scheduledCard()}
     {#if data.scheduled.length > 0}
       <section class="card">
         <header><h2>{t('home.scheduled_heading')}</h2><span>{t('home.scheduled_note')}</span></header>
         <UpdateTable updates={data.scheduled} />
       </section>
     {/if}
+  {/snippet}
 
+  {#snippet kpisBlock()}
     <dl class="kpis">
       <div><dt>{t('home.kpi_seen')}</dt><dd>{data.recent.seen}</dd><small>{t('home.kpi_seen_window')}</small></div>
       <div>
@@ -172,7 +177,9 @@
         <small>{t('home.kpi_rolled_back', { count: data.recent.rolled_back })}</small>
       </div>
     </dl>
+  {/snippet}
 
+  {#snippet nightBlind()}
     <div class="cols">
       <Night night={data.night} />
       <section class="card">
@@ -192,7 +199,9 @@
         {/if}
       </section>
     </div>
+  {/snippet}
 
+  {#snippet verdictsCard()}
     <section class="card">
       <header><h2>{t('home.verdicts_heading')}</h2><span>{t('home.verdicts_window')}</span></header>
       {#if data.verdicts.length === 0}
@@ -204,5 +213,44 @@
         <UpdateTable updates={data.verdicts} />
       {/if}
     </section>
-  </div>
+  {/snippet}
+
+  {#if attentionCount === 0}
+    <!-- Nothing to decide: one calm card, the rest behind a disclosure.
+         Scheduled updates stay visible: Dozy will act on its own. -->
+    <div class="stack">
+      <section class="card all-clear">
+        <span class="all-clear-mark" aria-hidden="true"><Icon name="check" /></span>
+        <h2>{t('home.all_clear_title')}</h2>
+        <p>{t('home.all_clear_body')}</p>
+        {#if data.blind.total > 0}
+          <p class="note">
+            {t('home.all_clear_blind', { count: data.blind.total })}
+            <Link href="/services?tab=blind">{t('home.blind_view_all', { count: data.blind.total })}</Link>
+          </p>
+        {/if}
+      </section>
+      {@render scheduledCard()}
+      <details class="home-details">
+        <summary>{t('home.all_clear_details')}</summary>
+        <div class="stack">
+          {@render deploysCard()}
+          {@render verdictsCard()}
+          {@render kpisBlock()}
+          {@render nightBlind()}
+        </div>
+      </details>
+    </div>
+  {:else}
+    <!-- Decisions first, verdicts next; KPIs and the night no longer push
+         them below the fold on mobile. -->
+    <div class="stack">
+      {@render attentionCard()}
+      {@render scheduledCard()}
+      {@render deploysCard()}
+      {@render verdictsCard()}
+      {@render kpisBlock()}
+      {@render nightBlind()}
+    </div>
+  {/if}
 {/if}

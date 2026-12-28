@@ -161,5 +161,11 @@
   "settings.selfUpdate.lastCheck": "Dernière vérification",
   "settings.selfUpdate.never": "Jamais",
   "settings.selfUpdate.update": "Mettre à jour vers {latest}",
-  "settings.selfUpdate.updating": "Mise à jour…"
+  "settings.selfUpdate.updating": "Mise à jour…",
+  "app.search.placeholder": "Chercher un service ou une mise à jour…",
+  "app.search.label": "Chercher un service ou une mise à jour",
+  "app.search.services": "Services",
+  "app.search.updates": "Mises à jour",
+  "app.search.empty": "Rien ne correspond à « {query} ».",
+  "app.search.loading": "Recherche…"
 }

@@ -233,3 +233,52 @@ body{-webkit-tap-highlight-color:transparent}
 @media (display-mode:standalone){
   body{overscroll-behavior-y:none}
 }
+
+/* Comfort wave (#9 #10 #11): global search, settings anchors, lane controls,
+   all-clear home, tighter mobile density. */
+.top{gap:16px}
+.top .stamp:first-of-type{margin-left:auto}
+.gsearch{position:relative;flex:1;max-width:440px;min-width:0}
+.gsearch .search{width:100%}
+.gsearch kbd{flex:none;font:11px "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 5px}
+.gsearch-panel{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:20;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 48px rgb(0 0 0/.18);padding:6px;max-height:70dvh;overflow:auto}
+.gsearch-head{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:8px 10px 4px}
+.gsearch-note{color:var(--muted);padding:12px 10px}
+.gsearch-panel button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:8px;min-height:44px}
+.gsearch-panel button.active{background:var(--active)}
+.gsearch-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gsearch-sub{color:var(--muted);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.settings-nav{position:sticky;top:0;z-index:5;display:flex;gap:4px;overflow-x:auto;background:var(--surface);padding:10px 0;margin-top:8px;border-bottom:1px solid var(--border);scrollbar-width:none}
+.settings-nav::-webkit-scrollbar{display:none}
+.settings-nav a{padding:7px 12px;border-radius:99px;color:var(--muted);text-decoration:none;white-space:nowrap}
+.settings-nav a[aria-current=true]{background:var(--active);color:var(--text);font-weight:600}
+.card[id]{scroll-margin-top:64px}
+
+.list-controls{display:flex;flex-wrap:wrap;gap:12px 20px;margin-top:16px}
+.list-controls label{display:grid;gap:4px;font-weight:500}
+.list-controls select{height:40px;padding:0 10px;border:1px solid var(--control);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;min-width:0}
+
+.all-clear{text-align:center;padding:40px 24px}
+.all-clear-mark{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--pos-bg);color:var(--pos-ink)}
+.all-clear-mark svg.i{width:24px;height:24px;stroke-width:2.2}
+.all-clear h2{font-size:20px;margin-top:12px}
+.all-clear p{color:var(--muted);max-width:56ch;margin:6px auto 0}
+.home-details summary{cursor:pointer;color:var(--accent);font-weight:500;display:flex;align-items:center;min-height:44px}
+.home-details .stack{margin-top:8px}
+
+@media (max-width:700px){
+  .top{display:block;padding:0 16px 12px}
+  .top .stamp{display:none}
+  .gsearch{max-width:none}
+  .gsearch .search{height:44px}
+  .gsearch input{font-size:16px}
+  .gsearch kbd{display:none}
+  .list-controls select{height:44px;font-size:16px}
+  .settings-nav a{padding:10px 12px}
+  .stack{gap:16px;margin-top:16px}
+  .need{padding:12px 0}
+  .kpis dd{font-size:22px}
+  .kpis div{padding:10px 14px}
+  .all-clear{padding:28px 16px}
+}

@@ -161,5 +161,11 @@
   "settings.selfUpdate.lastCheck": "Last check",
   "settings.selfUpdate.never": "Never",
   "settings.selfUpdate.update": "Update to {latest}",
-  "settings.selfUpdate.updating": "Updating…"
+  "settings.selfUpdate.updating": "Updating…",
+  "app.search.placeholder": "Search services and updates…",
+  "app.search.label": "Search services and updates",
+  "app.search.services": "Services",
+  "app.search.updates": "Updates",
+  "app.search.empty": "Nothing matches “{query}”.",
+  "app.search.loading": "Searching…"
 }

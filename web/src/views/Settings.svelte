@@ -13,6 +13,51 @@
     ['never', t('settings.lane.never')],
   ]);
 
+  // Anchored sections: the nav below deep-links each card (/settings#brain)
+  // and tracks which one is on screen.
+  const sections = $derived([
+    { id: 'updates', label: t('app.nav.updates') },
+    { id: 'brain', label: t('settings.brain.title') },
+    { id: 'notifications', label: t('settings.push.title') },
+    { id: 'version', label: t('settings.selfUpdate.title') },
+    { id: 'rest', label: t('settings.rest.title') },
+  ]);
+  let activeSection = $state('');
+  let hashHandled = false;
+
+  function goSection(event, id) {
+    event.preventDefault();
+    history.replaceState({}, '', `#${id}`);
+    activeSection = id;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  $effect(() => {
+    if (!data) return;
+    if (!hashHandled) {
+      hashHandled = true;
+      const hash = location.hash.slice(1);
+      if (sections.some((section) => section.id === hash)) {
+        activeSection = hash;
+        requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: 'start' }));
+      }
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) activeSection = entry.target.id;
+        }
+      },
+      { rootMargin: '-15% 0px -75% 0px' },
+    );
+    for (const section of sections) {
+      const el = document.getElementById(section.id);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  });
+
   let data = $state(null);
   let error = $state('');
   let loading = $state(true);
@@ -293,8 +338,20 @@
     <p class="alert" role="alert">{error}</p>
   {/if}
 
+  <nav class="settings-nav" aria-label={t('settings.nav.aria')}>
+    {#each sections as section (section.id)}
+      <a
+        href={`#${section.id}`}
+        aria-current={activeSection === section.id ? 'true' : undefined}
+        onclick={(event) => goSection(event, section.id)}
+      >
+        {section.label}
+      </a>
+    {/each}
+  </nav>
+
   <div class="stack">
-    <section class="card">
+    <section class="card" id="updates">
       <header>
         <h2>{t('app.nav.updates')}</h2>
         <span>overrides.toml</span>
@@ -360,7 +417,7 @@
       </form>
     </section>
 
-    <section class="card">
+    <section class="card" id="brain">
       <header>
         <h2>{t('settings.brain.title')}</h2>
         <span>brain.toml</span>
@@ -414,7 +471,7 @@
       {/if}
     </section>
 
-    <section class="card">
+    <section class="card" id="notifications">
       <header>
         <h2>{t('settings.push.title')}</h2>
         <span>Web Push</span>
@@ -517,7 +574,7 @@
       </section>
     {/if}
 
-    <section class="card">
+    <section class="card" id="version">
       <header>
         <h2>{t('settings.selfUpdate.title')}</h2>
         <span>{data.self_update?.current ?? ''}</span>
@@ -557,7 +614,7 @@
       {/if}
     </section>
 
-    <section class="card">
+    <section class="card" id="rest">
       <header>
         <h2>{t('settings.rest.title')}</h2>
         <span>dozy.toml</span>
