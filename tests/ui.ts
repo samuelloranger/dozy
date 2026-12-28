@@ -214,6 +214,7 @@ try {
   chrome = Bun.spawn(
     [
       findChrome(),
+      "--headless=new",
       "--no-sandbox",
       "--disable-gpu",
       "--disable-dev-shm-usage",
