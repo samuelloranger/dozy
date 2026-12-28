@@ -53,7 +53,7 @@ const binDir = join(root, "bin");
 mkdirSync(stacks, { recursive: true });
 mkdirSync(binDir, { recursive: true });
 const dockerStub = join(binDir, "docker");
-await Bun.write(dockerStub, "#!/bin/sh\nif [ \"$1\" = ps ]; then exit 0; fi\necho \"unexpected docker command: $*\" >&2\nexit 1\n");
+await Bun.write(dockerStub, "#!/bin/sh\ncase \"$1\" in\n  ps|events) exit 0 ;;\n  *) echo \"unexpected docker command: $*\" >&2; exit 1 ;;\nesac\n");
 chmodSync(dockerStub, 0o755);
 const port = freePort();
 const base = `http://127.0.0.1:${port}`;
