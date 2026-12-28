@@ -280,7 +280,7 @@
         self_update_check: updates.self_update_check,
       });
       languageSaved = true;
-      setSaved(result?.note ?? '', '/settings');
+      setSaved(result?.note ?? '', `/settings#${activeTab}`);
     } catch (e) {
       updatesError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -303,7 +303,7 @@
     try {
       const fields = Object.fromEntries(generalForms[form].map((key) => [key, general[key]]));
       const result = await apiPost('/api/settings/general', fields);
-      setSaved(result?.note ?? '', '/settings');
+      setSaved(result?.note ?? '', `/settings#${activeTab}`);
     } catch (e) {
       generalError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -325,7 +325,7 @@
         timeout: brain.timeout,
         max_input_chars: brain.max_input_chars,
       });
-      setSaved(result?.note ?? '', '/settings');
+      setSaved(result?.note ?? '', `/settings#${activeTab}`);
     } catch (e) {
       brainError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -357,7 +357,7 @@
     selfError = '';
     try {
       const result = await apiPost('/api/settings/self-update/apply');
-      setSaved(result?.note ?? '', '/settings');
+      setSaved(result?.note ?? '', `/settings#${activeTab}`);
     } catch (e) {
       selfError = e instanceof Error ? e.message : String(e);
     } finally {

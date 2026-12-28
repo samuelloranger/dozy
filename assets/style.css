@@ -105,7 +105,7 @@ tr[data-open]{cursor:pointer}
 .kv{display:grid;gap:0}
 .kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--rule)}
 .kv div:first-child{border-top:0}
-.kv dt{color:var(--muted)}.kv dd{text-align:right;min-width:0}
+.kv dt{color:var(--muted)}.kv dd{text-align:right;min-width:0;overflow-wrap:anywhere}
 blockquote{background:var(--raised);border-radius:8px;padding:12px 14px}
 blockquote+blockquote{margin-top:8px}
 blockquote footer{font-size:12px;margin-top:4px}
