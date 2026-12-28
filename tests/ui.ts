@@ -53,7 +53,7 @@ const binDir = join(root, "bin");
 mkdirSync(stacks, { recursive: true });
 mkdirSync(binDir, { recursive: true });
 const dockerStub = join(binDir, "docker");
-await Bun.write(dockerStub, "#!/bin/sh\ncase \"$1\" in\n  ps|events|stats) exit 0 ;;\n  *) echo \"unexpected docker command: $*\" >&2; exit 1 ;;\nesac\n");
+await Bun.write(dockerStub, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(binDir, "docker.log")}"\ncase "$1" in\n  ps|events|stats) exit 0 ;;\n  *) echo "unexpected docker command: $*" >&2; exit 1 ;;\nesac\n`);
 chmodSync(dockerStub, 0o755);
 const port = freePort();
 const base = `http://127.0.0.1:${port}`;
@@ -324,6 +324,8 @@ try {
 
   await followLink("/service/demo/nginx");
   console.log("service detail navigation", await evaluate(`JSON.stringify({ href: location.href, title: document.title, main: ${mainText} })`));
+  await sleep(1000);
+  console.log("service detail Docker calls", await Bun.file(join(binDir, "docker.log")).text());
   await waitText("Réglages de ce service");
   await waitFor("service detail has no skeleton", "document.querySelectorAll('.sk').length === 0");
   const serviceDetailText: string = await evaluate(mainText);
