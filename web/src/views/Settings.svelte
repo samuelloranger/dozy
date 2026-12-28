@@ -288,13 +288,20 @@
     }
   }
 
-  async function saveGeneral(event) {
+  // Three forms share one endpoint; each sends only what it shows.
+  const generalForms = {
+    general: ['stacks_dir', 'public_url', 'interval', 'checkpoints', 'heartbeat_url', 'backup_dir', 'backup_max_age', 'github_token'],
+    ntfy: ['ntfy_url', 'ntfy_topic', 'ntfy_token'],
+    webhooks: ['webhook_name', 'webhook_project', 'webhook_services', 'webhook_token', 'webhook_remove'],
+  };
+
+  async function saveGeneral(event, form) {
     event.preventDefault();
     if (savingGeneral) return;
     savingGeneral = true;
     generalError = '';
     try {
-      const { webhooks, ...fields } = general;
+      const fields = Object.fromEntries(generalForms[form].map((key) => [key, general[key]]));
       const result = await apiPost('/api/settings/general', fields);
       setSaved(result?.note ?? '', '/settings');
     } catch (e) {
@@ -706,7 +713,7 @@
         <h2>{t('settings.general.ntfy')}</h2>
         <span>{t('settings.restartNote')}</span>
       </header>
-      <form onsubmit={saveGeneral}>
+      <form onsubmit={(event) => saveGeneral(event, 'ntfy')}>
         <div class="f">
           <label for="ntfy_url">{t('settings.general.ntfyUrl')}</label>
           {#if managed('ntfy_url')}<span class="pill warn">{t('settings.managed')}</span>{/if}
@@ -741,7 +748,7 @@
         <h2>{t('settings.general.webhooks')}</h2>
         <span>{t('settings.restartNote')}</span>
       </header>
-      <form onsubmit={saveGeneral}>
+      <form onsubmit={(event) => saveGeneral(event, 'webhooks')}>
         {#if data.general?.webhooks?.length}
           <dl class="kv">
             {#each data.general.webhooks as hook (hook.name)}
@@ -789,7 +796,7 @@
         <h2>{t('settings.tabs.general')}</h2>
         <span>{t('settings.restartNote')}</span>
       </header>
-      <form onsubmit={saveGeneral}>
+      <form onsubmit={(event) => saveGeneral(event, 'general')}>
         <div class="f">
           <label for="stacks_dir">{t('settings.general.stacksDir')}</label>
           {#if managed('stacks_dir')}<span class="pill warn">{t('settings.managed')}</span>{/if}

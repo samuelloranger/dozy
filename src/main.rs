@@ -189,7 +189,11 @@ async fn self_update_cli(config_path: Option<&std::path::Path>, check_only: bool
     }
     // Same resolution as the page: UI-rotated (encrypted) token, file,
     // env file, command, DOZY_GITHUB_TOKEN / GITHUB_TOKEN.
-    let token = loaded.as_ref().and_then(|c| c.github.token.read().ok().flatten());
+    // The variables still work when the configuration does not load.
+    let token = loaded
+        .as_ref()
+        .and_then(|c| c.github.token.read().ok().flatten())
+        .or_else(|| ["DOZY_GITHUB_TOKEN", "GITHUB_TOKEN"].iter().find_map(|name| std::env::var(name).ok()));
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(3)).build()?;
     if check_only {
         match self_update::check(&http, token.as_deref()).await? {

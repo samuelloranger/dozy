@@ -337,7 +337,8 @@ try {
   await view("update detail", "/update/2", ["Ce qui change", "Corrige un bug.", "Points de contrôle", "Réussi", "demo/db"]);
   await view("pending detail", "/update/1", ["Ce qui change", "Nouvelle version avec migration.", "Appliquer cette version", "Garder en attente"]);
   await view("missing update", "/update/999", ["Impossible de charger cette page", "Mise à jour inconnue."]);
-  await view("settings", "/settings", ["Réglages", "Mises à jour", "Résumeur", "Notifications", "Enregistrer", "dozy.toml"]);
+  await view("settings", "/settings", ["Réglages", "Mises à jour", "Résumeur", "Notifications", "Enregistrer"]);
+  await view("advanced settings", "/settings#advanced", ["Avancé", "dozy.toml"]);
 
   // Picking a language previews it at once; a refused save must leave the server's language alone.
   await open("/settings");
@@ -494,7 +495,7 @@ try {
   );
 
   // Settings push card, and iOS Safari (not installed) explaining Home Screen first.
-  await open("/settings");
+  await open("/settings#notifications");
   await waitText("Réglages");
   const settingsPushText: string = await evaluate(mainText);
   check(
@@ -511,7 +512,9 @@ try {
     userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await open("/settings");
+  // A hash-only navigation keeps the document: leave first so the new user agent applies.
+  await open("/");
+  await open("/settings#notifications");
   await waitText("Sur iPhone, installe d’abord Dozy.");
   const iosText: string = await evaluate(mainText);
   check(

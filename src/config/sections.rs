@@ -19,7 +19,9 @@ pub struct Webhook {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ntfy {
+    #[serde(default)]
     pub url: String,
+    #[serde(default)]
     pub topic: String,
     #[serde(flatten)]
     pub token: Secret,

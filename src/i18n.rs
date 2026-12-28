@@ -121,6 +121,10 @@ strings! {
     api_notification_failed: "Sending the notification failed.", "L’envoi de la notification a échoué.";
     api_address_scheme: "The address must start with http:// or https://.", "L’adresse doit commencer par http:// ou https://.";
     api_address_changed: "The address changed: enter the key again.", "L’adresse a changé : saisis la clé de nouveau.";
+    api_secret_external: "This secret comes from the environment or a configuration file: change it there.", "Ce secret vient de l’environnement ou d’un fichier de configuration : change-le là.";
+    api_address_locked: "The stored secret comes from the environment or a configuration file and would follow the new address. Remove it there first.", "Le secret vient de l’environnement ou d’un fichier de configuration et suivrait la nouvelle adresse. Retire-le là d’abord.";
+    api_ntfy_token_dropped: "The address changed: the ntfy token was removed, enter it again.", "L’adresse a changé : le token ntfy a été retiré, saisis-le de nouveau.";
+    api_ntfy_pair: "The ntfy URL and topic must be set together.", "L’URL et le topic ntfy vont ensemble.";
     check_nothing_new: "nothing new", "rien de nouveau";
     check_failed: "failed: {error}", "échec : {error}";
     offline: "Dozy is offline.", "Dozy est hors ligne.";

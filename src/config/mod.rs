@@ -116,13 +116,16 @@ pub fn duration(text: &str) -> Result<Duration> {
 }
 
 impl Config {
-    /// Bootstrap file only: `dozy.toml`, with legacy `overrides.toml` on top.
-    /// The settings page no longer writes either file; see `apply_overlay`.
+    /// The bootstrap keys only, from the file and the environment: what Dozy
+    /// needs to open its database. Everything else comes from the database.
     pub fn load(path: &Path) -> Result<Self> {
-        Self::from_table(Self::file_table(path)?)
+        let mut table = Self::file_owned(path)?;
+        apply_env_overrides(&mut table)?;
+        table.retain(|key, _| Self::bootstrap_keys().contains(&key));
+        Self::from_table(table, false)
     }
 
-    /// Raw bootstrap table. A missing file is a fresh install: defaults apply
+    /// The files as written. A missing file is a fresh install: defaults apply
     /// and everything non-bootstrap is configured from the Settings page.
     pub fn file_table(path: &Path) -> Result<toml::Table> {
         let mut table = read_table(path)?;
@@ -137,33 +140,69 @@ impl Config {
         ["data_dir", "listen", "auth_header", "proxy_secret", "backup_command", "opencode_bin"]
     }
 
-    /// First-boot import: every non-bootstrap value already in the files
+    /// First-boot import: every value already in the files that the page owns
     /// becomes the initial database overlay, then editable in Settings.
     pub fn import_overlay(path: &Path) -> Result<toml::Table> {
         let mut overlay = Self::file_table(path)?;
         for key in Self::bootstrap_keys() {
             overlay.remove(key);
         }
+        strip_external_sources(&mut overlay);
+        if let Some(ntfy) = overlay.get("ntfy").and_then(toml::Value::as_table) {
+            let has = |key: &str, env: &str| {
+                ntfy.get(key).and_then(toml::Value::as_str).is_some_and(|v| !v.is_empty()) || std::env::var_os(env).is_some()
+            };
+            if has("url", "DOZY_NTFY_URL") != has("topic", "DOZY_NTFY_TOPIC") {
+                bail!("ntfy url and topic must be set together");
+            }
+        }
         Ok(overlay)
     }
 
-    /// File bootstrap plus the database overlay. Bootstrap keys in the
-    /// overlay are dropped, never honoured.
-    pub fn apply_overlay(path: &Path, overlay: &toml::Table) -> Result<Self> {
+    /// What is still read from the files after the import: the bootstrap keys
+    /// and the secret sources (variable, env file, command) declared there.
+    fn file_owned(path: &Path) -> Result<toml::Table> {
         let mut table = Self::file_table(path)?;
+        // The rest of the file no longer applies, but a typo in it still fails loudly.
+        table.clone().try_into::<Config>().context("parsing dozy.toml")?;
+        table.retain(|key, value| {
+            if Self::bootstrap_keys().contains(&key) {
+                return true;
+            }
+            let Some(section) = value.as_table_mut().filter(|_| SECRET_SECTIONS.contains(&key)) else {
+                return false;
+            };
+            section.retain(|source, _| EXTERNAL_SOURCES.contains(&source));
+            !section.is_empty()
+        });
+        Ok(table)
+    }
+
+    /// Whether the ntfy token comes from outside the page, even while ntfy is off.
+    pub fn external_ntfy_token(path: &Path) -> Result<bool> {
+        Ok(Self::file_owned(path)?.contains_key("ntfy") || std::env::var_os("DOZY_NTFY_TOKEN").is_some())
+    }
+
+    /// The files' own keys plus the database overlay. Keys the files own are
+    /// dropped from the overlay, never honoured.
+    pub fn apply_overlay(path: &Path, overlay: &toml::Table) -> Result<Self> {
+        let mut table = Self::file_owned(path)?;
+        let external: Vec<&str> = SECRET_SECTIONS.into_iter().filter(|s| table.contains_key(*s)).collect();
         let mut overlay = overlay.clone();
         for key in Self::bootstrap_keys() {
             overlay.remove(key);
         }
+        strip_external_sources(&mut overlay);
         merge(&mut table, &overlay);
-        Self::from_table(table)
+        for section in external {
+            if let Some(toml::Value::Table(section)) = table.get_mut(section) {
+                section.remove("token_file");
+            }
+        }
+        Self::from_table(table, true)
     }
 
-    pub fn from_table(table: toml::Table) -> Result<Self> {
-        Self::from_table_env(table, true)
-    }
-
-    fn from_table_env(mut table: toml::Table, apply_env: bool) -> Result<Self> {
+    fn from_table(mut table: toml::Table, apply_env: bool) -> Result<Self> {
         let managed_env = if apply_env { apply_env_overrides(&mut table)? } else { Vec::new() };
         let mut config: Config = table.try_into().context("parsing dozy.toml")?;
         config.managed_env = managed_env;
@@ -195,7 +234,10 @@ impl Config {
         if let Some(ntfy) = &config.ntfy
             && (ntfy.url.is_empty() || ntfy.topic.is_empty())
         {
-            bail!("ntfy url and topic must be set together");
+            // Refused when saved from the page. Here it can only come from a
+            // variable set or removed since, which must not stop Dozy.
+            eprintln!("ntfy is off until both its url and its topic are set");
+            config.ntfy = None;
         }
         for service in config.services.values_mut() {
             service.probe = service.probe.take().filter(|v| !v.is_empty());
@@ -340,6 +382,20 @@ fn apply_env_overrides(table: &mut toml::Table) -> Result<Vec<String>> {
     Ok(managed)
 }
 
+/// Sections holding a secret, and the keys naming a source the page never owns.
+const SECRET_SECTIONS: [&str; 2] = ["ntfy", "github"];
+const EXTERNAL_SOURCES: [&str; 4] = ["token_env", "env_file", "env_key", "token_command"];
+
+fn strip_external_sources(table: &mut toml::Table) {
+    for section in SECRET_SECTIONS {
+        if let Some(toml::Value::Table(section)) = table.get_mut(section) {
+            for source in EXTERNAL_SOURCES {
+                section.remove(source);
+            }
+        }
+    }
+}
+
 /// Without proxy authentication, only literal loopback IP addresses are safe listeners.
 fn loopback_listener(listen: &str) -> bool {
     listen.parse::<SocketAddr>().is_ok_and(|address| address.ip().is_loopback())
@@ -380,15 +436,6 @@ pub fn merged_overlay(path: &Path, current: &toml::Table, change: toml::Table) -
     for key in Config::bootstrap_keys() {
         overlay.remove(key);
     }
-    // Validate the database candidate on its own too: an environment
-    // override must not mask a value that would break startup once removed.
-    let mut table = Config::file_table(path)?;
-    let mut bare = overlay.clone();
-    for key in Config::bootstrap_keys() {
-        bare.remove(key);
-    }
-    merge(&mut table, &bare);
-    Config::from_table_env(table, false)?;
     Config::apply_overlay(path, &overlay)?;
     Ok(overlay)
 }
@@ -447,6 +494,31 @@ mod tests {
         // Bootstrap keys in an overlay are dropped, never honoured.
         let overlay = merged_overlay(&path, &overlay, toml::from_str("listen = \"0.0.0.0:1\"").unwrap()).unwrap();
         assert_eq!(Config::apply_overlay(&path, &overlay).unwrap().listen, "127.0.0.1:7430");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn secret_sources_stay_in_the_file() {
+        let dir = std::env::temp_dir().join(format!("dozy-sources-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("dozy.toml");
+        std::fs::write(&path, "update_at = \"06:00\"\n[ntfy]\nurl = \"http://n\"\ntopic = \"t\"\ntoken_command = [\"print-token\"]\n").unwrap();
+        let mut overlay = Config::import_overlay(&path).unwrap();
+        assert!(!overlay["ntfy"].as_table().unwrap().contains_key("token_command"));
+        overlay["ntfy"].as_table_mut().unwrap().insert("token_file".into(), "/old".into());
+        let token = Config::apply_overlay(&path, &overlay).unwrap().ntfy.unwrap().token;
+        assert!(token.token_command.is_some() && token.token_file.is_none());
+        // Removed from the file, removed for good; other file values no longer apply.
+        std::fs::write(&path, "update_at = \"09:00\"\n").unwrap();
+        let config = Config::apply_overlay(&path, &overlay).unwrap();
+        assert_eq!(config.update_at.as_deref(), Some("06:00"));
+        assert!(config.ntfy.unwrap().token.token_command.is_none());
+        assert_eq!(Config::load(&path).unwrap().update_at, None);
+        // An emptied ntfy table, left when the environment supplies both values, loads.
+        let change = toml::from_str("[ntfy]").unwrap();
+        assert!(merged_overlay(&path, &toml::Table::new(), change).unwrap().contains_key("ntfy"));
+        std::fs::write(&path, "stack_dir = \"/typo\"\n").unwrap();
+        assert!(Config::load(&path).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

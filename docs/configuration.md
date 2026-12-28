@@ -13,8 +13,12 @@ Settings page shows these read-only and can never change them.
 
 Existing installs are imported on first boot: every non-bootstrap value in
 `dozy.toml`, legacy `overrides.toml` and `brain.toml` becomes the initial database
-settings, then editable in the page. After import, the database wins over the files
-for those keys. The Settings page is split into tabs (Updates, Summarizer,
+settings, then editable in the page. After import, those values are no longer read
+from the files. What the files keep owning, besides bootstrap, is the secret sources:
+`token_env`, `env_file`, `env_key` and `token_command` under `[ntfy]` and `[github]`,
+and `api_key_env` in `brain.toml`. They are read at every start, removing one disables
+it, and the page can neither replace such a secret nor send it to a new address.
+The Settings page is split into tabs (Updates, Summarizer,
 Notifications, Webhooks, General, Dozy version, Advanced); `#brain`-style deep links
 still open the right tab.
 
@@ -37,9 +41,10 @@ Secret values are never returned by the API or shown again. Tokens rotated in th
 page are encrypted at rest (AES-256-GCM, random nonce per secret) under
 `secrets/` in the data directory, with a private master key (`secrets/master.key`,
 mode 0600, generated on first use) — back that key up with the data directory, or
-rotated tokens become unreadable. Plaintext token files written by older versions
-are encrypted in place on first boot; token files you supply outside the data
-directory are left untouched. Disabling ntfy deletes its stored token. Webhook
+rotated tokens become unreadable. The plaintext summarizer key written by older versions
+is moved from `llm.key` to `secrets/llm.key` and encrypted on first boot; token files
+you supply are left untouched. Disabling ntfy, or changing its address without a new
+token, deletes the stored token. Webhook
 tokens are stored only as SHA-256 digests. `dozy self-update` resolves the GitHub
 token exactly like the page, UI-rotated token included. The complete examples are `examples/dozy.toml` and
 `examples/brain.toml` in the repository.
