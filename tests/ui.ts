@@ -258,12 +258,12 @@ try {
   );
 
   let target: any;
-  for (let i = 0; i < 60 && !target; i++) {
+  for (let i = 0; i < 180 && !target; i++) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
       target = (list as any[]).find((item) => item.type === "page");
     } catch {}
-    if (!target) await sleep(150);
+    if (!target) await sleep(250);
   }
   if (!target) throw new Error(`Chromium did not expose a page target: ${await Bun.file(chromeLog).text()}`);
 
@@ -323,7 +323,6 @@ try {
   await waitFor("services all tab cleared query", `location.search === '' && ${mainText}.includes('demo/nginx') && ${mainText}.includes('demo/worker')`);
 
   await followLink("/service/demo/nginx");
-  console.log("service detail navigation", await evaluate(`JSON.stringify({ href: location.href, title: document.title, main: ${mainText} })`));
   await waitText("Réglages de ce service");
   await waitFor("service detail has no skeleton", "document.querySelectorAll('.sk').length === 0");
   const serviceDetailText: string = await evaluate(mainText);
