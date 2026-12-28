@@ -3,6 +3,7 @@
 use super::compose::{release_hold, remember, switch_update, with_dependents};
 use super::{containers, lock, stopping};
 use crate::docker::{self, Project};
+use crate::i18n::{fill, s};
 use crate::{App, now};
 use anyhow::{Context, Result, anyhow, bail};
 
@@ -18,16 +19,16 @@ pub async fn rollback(app: &App, id: i64, reason: &str) -> Result<()> {
 
 /// For the observer, which already holds the lock.
 pub async fn rollback_locked(app: &App, id: i64, reason: &str) -> Result<()> {
-    let u = app.store.update(id)?.ok_or_else(|| anyhow!("no update {id}"))?;
+    let u = app.store.update(id)?.ok_or_else(|| anyhow!("{}", fill(s().err_no_update, &[("id", id.to_string())])))?;
     if !matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested" | "stopped") {
-        bail!("update {id} cannot be rolled back (it is {})", u.status);
+        bail!("{}", fill(s().err_cannot_roll_back, &[("id", id.to_string()), ("status", u.status.clone())]));
     }
     let containers = containers(app).await?;
-    let c = containers.get(&u.key).ok_or_else(|| anyhow!("{} has no container", u.key))?;
+    let c = containers.get(&u.key).ok_or_else(|| anyhow!("{}", fill(s().err_no_container, &[("key", u.key.clone())])))?;
     if c.image_id != u.to_image {
-        bail!("{} no longer runs that image", u.key);
+        bail!("{}", fill(s().err_no_longer_runs, &[("key", u.key.clone())]));
     }
-    docker::image(&u.from_image).await.context("the previous image is gone")?;
+    docker::image(&u.from_image).await.context(s().err_previous_gone)?;
     let project = Project::from(c);
     let services = with_dependents(&containers, c);
     switch_update(&project, &u, false, &services).await?;
@@ -44,7 +45,7 @@ pub async fn restart(app: &App, key: &str) -> Result<()> {
     }
     let _lock = lock(&app.config.data_dir).await?;
     let containers = containers(app).await?;
-    let c = containers.get(key).ok_or_else(|| anyhow!("no service {key}"))?;
+    let c = containers.get(key).ok_or_else(|| anyhow!("{}", fill(s().err_no_service, &[("key", key.to_string())])))?;
     let project = Project::from(c);
     let services = with_dependents(&containers, c);
     project.compose(&["restart", services[0]]).await?;
@@ -57,10 +58,10 @@ pub async fn restart(app: &App, key: &str) -> Result<()> {
 }
 
 pub fn set_held(app: &App, id: i64, held: bool) -> Result<()> {
-    let u = app.store.update(id)?.ok_or_else(|| anyhow!("no update {id}"))?;
+    let u = app.store.update(id)?.ok_or_else(|| anyhow!("{}", fill(s().err_no_update, &[("id", id.to_string())])))?;
     let (from, to) = if held { ("pending", "held") } else { ("held", "pending") };
     if u.status != from {
-        bail!("update {id} is {}", u.status);
+        bail!("{}", fill(s().err_update_is, &[("id", id.to_string()), ("status", u.status.clone())]));
     }
     app.store.set_status(id, to, u.reason.as_deref(), now())
 }

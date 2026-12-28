@@ -114,7 +114,7 @@ backup = "jellyfin_"
 
 The complete examples are in [`examples/dozy.toml`](examples/dozy.toml) and
 [`examples/brain.toml`](examples/brain.toml). Settings changed in the web app are stored in
-`overrides.toml`; summarizer settings are stored in `brain.toml`. The interface and the
+`overrides.toml`; summarizer settings are stored in `brain.toml`. The interface, the notifications and digest, the API errors and the
 summarizer share one `language` setting: `"en"` by default, `"fr"` for French, changeable in
 Settings or in `dozy.toml`.
 

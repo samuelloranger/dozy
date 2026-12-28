@@ -1,5 +1,6 @@
 //! ntfy messages: one digest a day, plus an immediate one when an update fails.
 
+use crate::i18n::{fill, s};
 use crate::App;
 use crate::config::Backend;
 use crate::store::Update;
@@ -24,30 +25,32 @@ pub fn version(u: &Update) -> String {
 }
 
 pub fn reason(code: &str) -> &str {
+    let s = s();
     match code {
-        "out of memory" => "mémoire épuisée",
-        "restart loop" => "redémarre en boucle",
-        "healthcheck unhealthy" => "healthcheck en échec",
-        "exited on its own" => "s’est arrêté tout seul",
-        "probe failing" => "la sonde ne répond plus",
-        "removed" => "service supprimé",
-        "seen late" => "vue trop tard pour couvrir la fenêtre",
-        "approval required" => "attend ton OK",
-        "major version" => "version majeure",
-        "breaking changes" => "changement cassant",
-        "no fresh backup" => "pas de sauvegarde récente",
-        "backup failed" => "la sauvegarde a échoué, le détail est dans le journal de Dozy",
-        "no summary" => "résumé indisponible",
-        "apply failed" => "la mise à jour n’a pas pu s’appliquer",
-        "never started" => "le conteneur n’a jamais démarré",
-        "maturing" => "laissée mûrir",
-        "found on request" => "trouvée à ta demande",
-        "interrupted" => "interrompue, puis réparée",
-        "not waiting" => "cette mise à jour n’attend plus",
-        "changed since" => "le service a changé depuis la vérification",
-        "excluded" => "service exclu des mises à jour",
-        "shutting down" => "Dozy redémarre, réessaie dans un instant",
-        "asked by the owner" => "à ta demande",
+        "out of memory" => s.reason_out_of_memory,
+        "restart loop" => s.reason_restart_loop,
+        "healthcheck unhealthy" => s.reason_healthcheck,
+        "exited on its own" => s.reason_exited,
+        "probe failing" => s.reason_probe,
+        "removed" => s.reason_removed,
+        "seen late" => s.reason_seen_late,
+        "approval required" => s.reason_approval,
+        "major version" => s.reason_major,
+        "breaking changes" => s.reason_breaking,
+        "no fresh backup" => s.reason_no_backup,
+        "backup failed" => s.reason_backup_failed,
+        "no summary" => s.reason_no_summary,
+        "apply failed" => s.reason_apply_failed,
+        "never started" => s.reason_never_started,
+        "maturing" => s.reason_maturing,
+        "found on request" => s.reason_found_on_request,
+        "interrupted" => s.reason_interrupted,
+        "not waiting" => s.reason_not_waiting,
+        "changed since" => s.reason_changed_since,
+        "excluded" => s.reason_excluded,
+        "shutting down" => s.reason_shutting_down,
+        "asked by the owner" => s.reason_asked,
+        "failed" => s.reason_failed,
         other => other,
     }
 }
@@ -106,7 +109,7 @@ async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -
                     delivered += 1;
                 }
                 if report.failed > 0 {
-                    problems.push(format!("push : {} en échec", report.failed));
+                    problems.push(fill(s().notify_push_failed, &[("n", report.failed.to_string())]));
                 }
             }
             Err(e) => problems.push(format!("push : {e:#}")),
@@ -119,39 +122,36 @@ async fn send(app: &App, title: &str, message: &str, priority: u8, path: &str) -
 }
 
 pub async fn failure(app: &App, u: &Update) -> Result<()> {
+    let s = s();
     let after = if u.status == "rolled_back" {
-        "L’ancienne image est remise."
+        s.notify_previous_restored
     } else if u.reason.as_deref() == Some("interrupted") && u.last_error.is_some() {
-        "La remise en route a échoué : vérifie le service maintenant."
+        s.notify_restart_failed
     } else if matches!(u.reason.as_deref(), Some("interrupted" | "apply failed")) {
-        "L’ancienne image est remise."
+        s.notify_previous_restored
     } else if crate::docker::image(&u.from_image).await.is_ok() {
-        "Rien n’a été annulé : « Revenir à la version précédente » est sur la page."
+        s.notify_not_undone_page
     } else {
-        "Rien n’a été annulé, et l’ancienne image n’est plus là."
+        s.notify_not_undone_gone
     };
     let message =
-        format!("{} {} : {}. {after}", name(&u.key), version(u), reason(u.reason.as_deref().unwrap_or("échec")));
-    send(app, "Dozy : une mise à jour a échoué", &message, 4, &format!("/update/{}", u.id)).await
+        format!("{} {} : {}. {after}", name(&u.key), version(u), reason(u.reason.as_deref().unwrap_or("failed")));
+    send(app, s.notify_update_failed_title, &message, 4, &format!("/update/{}", u.id)).await
 }
 
 /// The backup job reported an error, yet left a recent dump of the service being updated.
 pub async fn backup_incomplete(app: &App, u: &Update) -> Result<()> {
-    let message = format!(
-        "{} : sa sauvegarde est faite et la mise à jour suit, mais la tâche a signalé une erreur ailleurs. \
-         Le détail est dans le journal de Dozy.",
-        name(&u.key)
-    );
-    send(app, "Dozy : sauvegarde incomplète", &message, 4, &format!("/update/{}", u.id)).await
+    let message = fill(s().notify_backup_incomplete, &[("name", name(&u.key).to_string())]);
+    send(app, s().notify_backup_incomplete_title, &message, 4, &format!("/update/{}", u.id)).await
 }
 
 pub async fn deployed(app: &App, name: &str, outcome: &Result<String>) -> Result<()> {
     match outcome {
         Ok(state) if state == "no change" => {
-            send(app, "Dozy : déploiement sans effet", &format!("{name} : aucune image n’a changé."), 3, "/").await
+            send(app, s().notify_deploy_no_change_title, &fill(s().notify_deploy_no_change, &[("name", name.to_string())]), 3, "/").await
         }
-        Ok(_) => send(app, "Dozy : déploiement réussi", &format!("{name} est en santé."), 3, "/").await,
-        Err(e) => send(app, "Dozy : déploiement en échec", &format!("{name} : {e:#}"), 4, "/").await,
+        Ok(_) => send(app, s().notify_deploy_ok_title, &fill(s().notify_deploy_ok, &[("name", name.to_string())]), 3, "/").await,
+        Err(e) => send(app, s().notify_deploy_failed_title, &format!("{name} : {e:#}"), 4, "/").await,
     }
 }
 
@@ -177,23 +177,26 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
     failed.extend(with("rolled_back"));
     let mut waiting = with("pending");
     waiting.retain(|u| !u.scheduled());
+    let s = s();
     let title = match failed.len() {
-        0 if !waiting.is_empty() => format!("Dozy : {} en attente", waiting.len()),
-        0 => "Dozy : rien à régler".to_string(),
-        1 => "Dozy : 1 échec".to_string(),
-        n => format!("Dozy : {n} échecs"),
+        0 if !waiting.is_empty() => fill(s.digest_waiting_title, &[("n", waiting.len().to_string())]),
+        0 => s.digest_nothing_title.to_string(),
+        1 => s.digest_one_failed_title.to_string(),
+        n => fill(s.digest_failed_title, &[("n", n.to_string())]),
     };
     if updates.is_empty() {
-        return (title, "Aucune mise à jour depuis hier.".into(), 2);
+        return (title, s.digest_none.into(), 2);
     }
-    let mut lines = vec![format!(
-        "{} mise(s) à jour : {} saine(s), {} non testée(s), {} sous surveillance, {} en échec, {} en attente.",
-        updates.len(),
-        with("ok").len(),
-        with("untested").len(),
-        with("watching").len(),
-        failed.len(),
-        waiting.len()
+    let mut lines = vec![fill(
+        s.digest_counts,
+        &[
+            ("total", updates.len().to_string()),
+            ("ok", with("ok").len().to_string()),
+            ("untested", with("untested").len().to_string()),
+            ("watching", with("watching").len().to_string()),
+            ("failed", failed.len().to_string()),
+            ("waiting", waiting.len().to_string()),
+        ],
     )];
     // Failures first, then what the notes call risky.
     let mut ordered: Vec<&Update> = updates.iter().collect();
@@ -203,25 +206,25 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
     for u in ordered.iter().take(10) {
         let mut line = format!("• {} {}", name(&u.key), version(u));
         if matches!(u.status.as_str(), "failed" | "rolled_back") {
-            line.push_str(&format!(" : {}", reason(u.reason.as_deref().unwrap_or("échec"))));
+            line.push_str(&format!(" : {}", reason(u.reason.as_deref().unwrap_or("failed"))));
             if u.status == "rolled_back" {
-                line.push_str(", ancienne image remise");
+                line.push_str(s.digest_rolled_back);
             }
         } else if u.status == "pending" {
-            line.push_str(&format!(" : en attente ({})", reason(u.reason.as_deref().unwrap_or("approval required"))));
+            line.push_str(&format!(" : {}", fill(s.digest_waiting_line, &[("reason", reason(u.reason.as_deref().unwrap_or("approval required")).to_string())])));
         } else if let Some(summary) = &u.summary {
             line.push_str(&format!(" : {summary}"));
         } else if u.notes_kind.as_deref() == Some("none") {
-            line.push_str(" : aucune note trouvée");
+            line.push_str(&format!(" : {}", s.digest_no_notes));
         }
         lines.push(clip(&line, 280));
     }
     if ordered.len() > 10 {
-        lines.push(format!("… et {} autre(s).", ordered.len() - 10));
+        lines.push(fill(s.digest_more, &[("n", (ordered.len() - 10).to_string())]));
     }
     let broken = updates.iter().filter(|u| u.brain_error.is_some()).count();
     if brain_on && broken > 0 {
-        lines.push(format!("Résumé indisponible pour {broken} mise(s) à jour."));
+        lines.push(fill(s.digest_no_summary, &[("n", broken.to_string())]));
     }
     let priority = if failed.is_empty() { 3 } else { 4 };
     (title, lines.join("\n"), priority)
@@ -241,14 +244,14 @@ pub async fn digest(app: &App, now: i64) -> Result<()> {
     if !tags.is_empty() {
         let list: Vec<String> =
             tags.iter().take(8).map(|t| {
-                let major = if crate::policy::major_bump(Some(&t.current), Some(&t.latest)) { " (majeure)" } else { "" };
+                let major = if crate::policy::major_bump(Some(&t.current), Some(&t.latest)) { s().digest_major } else { "" };
                 format!("{} {} → {}{major}", name(&t.key), t.current, t.latest)
             }).collect();
-        message.push_str(&format!("\nNouvelles versions (à changer dans le compose) : {}", list.join(", ")));
+        message.push_str(&format!("\n{}", fill(s().digest_new_versions, &[("list", list.join(", "))])))
     }
     let failed_deploys = app.store.deploys(since)?.iter().filter(|d| d.outcome.as_deref() == Some("failed")).count();
     if failed_deploys > 0 {
-        message.push_str(&format!("\n{failed_deploys} déploiement(s) en échec."));
+        message.push_str(&format!("\n{}", fill(s().digest_failed_deploys, &[("n", failed_deploys.to_string())])));
         priority = 4;
     }
     send(app, &title, &message, priority, "/").await?;
@@ -284,8 +287,8 @@ mod tests {
             ..Default::default()
         };
         let (title, text, priority) = compose(&[update("a/a", "ok"), update("b/b", "failed")], true);
-        assert_eq!((title.as_str(), priority), ("Dozy : 1 échec", 4));
+        assert_eq!((title.as_str(), priority), ("Dozy: 1 failure", 4));
         assert!(text.find("• b 1 → 2").unwrap() < text.find("• a 1 → 2").unwrap());
-        assert!(compose(&[], false).1.contains("Aucune mise à jour"));
+        assert!(compose(&[], false).1.contains("No updates"));
     }
 }

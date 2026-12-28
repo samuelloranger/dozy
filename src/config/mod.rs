@@ -6,6 +6,7 @@ mod summarizer;
 pub use sections::{Github, Ntfy, Secret, Service, Webhook};
 pub use summarizer::{Backend, Brain};
 
+use crate::i18n::{fill, s};
 use crate::policy::Lane;
 use anyhow::{Context, Result, bail};
 use axum::http::HeaderName;
@@ -93,13 +94,13 @@ pub fn normalize_language(value: &str) -> String {
 pub fn duration(text: &str) -> Result<Duration> {
     let text = text.trim();
     let (number, unit) = text.split_at(text.len().saturating_sub(1));
-    let n: u64 = number.parse().with_context(|| format!("bad duration `{text}`"))?;
+    let n: u64 = number.parse().with_context(|| fill(s().err_bad_duration, &[("text", text.to_string())]))?;
     let seconds = match unit {
         "s" => n,
         "m" => n * 60,
         "h" => n * 3600,
         "d" => n * 86400,
-        _ => bail!("bad duration `{text}`: use s, m, h or d"),
+        _ => bail!("{}", fill(s().err_bad_duration_unit, &[("text", text.to_string())])),
     };
     Ok(Duration::from_secs(seconds))
 }
@@ -126,6 +127,7 @@ impl Config {
             service.notes = service.notes.take().filter(|v| !v.is_empty());
         }
         config.language = normalize_language(&config.language);
+        crate::i18n::set_language(&config.language);
         duration(&config.min_age)?;
         for service in config.services.values() {
             if let Some(age) = &service.min_age {
@@ -134,20 +136,20 @@ impl Config {
             if let Some(probe) = &service.probe
                 && !(probe.starts_with("http://") || probe.starts_with("https://"))
             {
-                bail!("probe must be an http address");
+                bail!("{}", s().err_probe_http);
             }
         }
         duration(&config.interval)?;
         config.checkpoint_seconds()?;
         duration(&config.backup_max_age)?;
         if config.backup_command.as_ref().is_some_and(|c| c.is_empty()) {
-            bail!("backup_command is empty");
+            bail!("{}", s().err_backup_command_empty);
         }
         if let Some(at) = &config.update_at {
             chrono::NaiveTime::parse_from_str(at, "%H:%M").context("update_at must be HH:MM")?;
         }
         if config.services.values().any(|s| s.backup.is_some()) && config.backup_dir.is_none() {
-            bail!("a service declares `backup` but `backup_dir` is not set");
+            bail!("{}", s().err_backup_dir_missing);
         }
         chrono::NaiveTime::parse_from_str(&config.digest_at, "%H:%M").context("digest_at must be HH:MM")?;
         Ok(config)
@@ -159,7 +161,7 @@ impl Config {
             all.push(duration(text)?.as_secs() as i64);
         }
         if all.is_empty() || !all.windows(2).all(|w| w[0] < w[1]) {
-            bail!("checkpoints must be a non-empty increasing list");
+            bail!("{}", s().err_checkpoints);
         }
         Ok(all)
     }
@@ -172,7 +174,7 @@ fn loopback_listener(listen: &str) -> bool {
 
 fn validate_listener_security(listen: &str, has_auth_header: bool, has_proxy_secret: bool) -> Result<()> {
     if !loopback_listener(listen) && (!has_auth_header || !has_proxy_secret) {
-        bail!("a non-loopback listen address requires both auth_header and proxy_secret");
+        bail!("{}", s().err_listen_auth);
     }
     Ok(())
 }

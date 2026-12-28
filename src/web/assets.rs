@@ -2,6 +2,7 @@
 //! Browsers keep them, so that moving between pages never draws the text in another font first.
 
 use super::security::hex;
+use crate::i18n::{language, s};
 use crate::App;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
@@ -46,7 +47,9 @@ pub(super) async fn owl() -> Response {
 }
 
 pub(super) async fn sw() -> Response {
-    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], SW).into_response()
+    // The offline page is the one text the service worker itself shows.
+    let body = SW.replace("__DOZY_LANG__", language()).replace("__DOZY_OFFLINE__", s().offline);
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, RECENT)], body).into_response()
 }
 
 fn icon_bytes(name: &str) -> Option<&'static [u8]> {
@@ -202,6 +205,7 @@ mod tests {
         assert_eq!(manifest["icons"].as_array().unwrap().len(), 4);
         assert!(manifest["icons"][2]["purpose"] == "maskable");
         assert!(manifest["icons"][0]["src"].as_str().unwrap().starts_with("/assets/icons/icon-192.png?v="));
+        assert!(SW.contains("__DOZY_OFFLINE__") && SW.contains("__DOZY_LANG__"));
         assert!(SW.contains("addEventListener('push'"));
         assert!(SW.contains("addEventListener('notificationclick'"));
         assert_eq!(icon_bytes("icon-192.png").unwrap()[..4], [0x89, b'P', b'N', b'G']);

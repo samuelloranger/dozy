@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod docker;
 mod enrich;
+mod i18n;
 mod notes;
 mod notify;
 mod observe;

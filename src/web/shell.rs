@@ -3,6 +3,7 @@
 use super::queries::needs;
 use super::security::csrf;
 use crate::App;
+use crate::i18n::s;
 use crate::notify::{name, version};
 use crate::store::{Deploy, Update};
 use axum::Json;
@@ -19,7 +20,7 @@ impl<E: Into<anyhow::Error>> From<E> for Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         eprintln!("page: {:#}", self.0);
-        error(StatusCode::INTERNAL_SERVER_ERROR, "Page indisponible. Voir le journal de Dozy.")
+        error(StatusCode::INTERNAL_SERVER_ERROR, s().api_page_unavailable)
     }
 }
 pub(super) type Reply = Result<Response, Failure>;

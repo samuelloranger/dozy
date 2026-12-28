@@ -5,6 +5,7 @@
 //! the result before anything is recreated.
 
 use crate::docker::Project;
+use crate::i18n::{fill, s};
 use anyhow::{Context, Result, bail};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -164,7 +165,7 @@ fn parse_value(text: &str, colon: usize) -> Result<Option<FoundImage>> {
                         j += 2;
                         continue;
                     }
-                    bail!("chaîne YAML invalide");
+                    bail!("{}", s().err_yaml_string);
                 }
                 if c == b'"' {
                     break;
@@ -175,11 +176,11 @@ fn parse_value(text: &str, colon: usize) -> Result<Option<FoundImage>> {
             }
         }
         if j >= bytes.len() || bytes[j] != quote {
-            bail!("guillemet non fermé dans le fichier compose");
+            bail!("{}", s().err_unclosed_quote);
         }
         let remainder = text[j + 1..].trim_start_matches([' ', '\t']);
         if !remainder.is_empty() && !remainder.starts_with('#') {
-            bail!("texte inattendu après l’image dans le fichier compose");
+            bail!("{}", s().err_unexpected_after_image);
         }
         return Ok(Some(FoundImage { start: start + 1, end: j, value: out }));
     }
@@ -209,7 +210,7 @@ fn locate_image(content: &str, service: &str) -> Result<Option<FoundImage>> {
         let Some((key, colon)) = split_key(line.text) else { return false };
         key_name(key) == "services" && is_block_mapping(line.text, colon)
     }) else {
-        bail!("section services introuvable dans le fichier compose");
+        bail!("{}", s().err_no_services_section);
     };
 
     let mut service_indent = None;
@@ -237,7 +238,7 @@ fn locate_image(content: &str, service: &str) -> Result<Option<FoundImage>> {
         let Some((key, colon)) = split_key(line.text) else { continue };
         if key_name(key) == service && is_block_mapping(line.text, colon) {
             if entry.is_some() {
-                bail!("service {service} déclaré deux fois dans le fichier compose");
+                bail!("{}", fill(s().err_service_twice, &[("service", service.to_string())]));
             }
             entry = Some(i);
         }
@@ -268,7 +269,7 @@ fn locate_image(content: &str, service: &str) -> Result<Option<FoundImage>> {
             continue;
         }
         if found.is_some() {
-            bail!("plusieurs clés image dans le service {service}");
+            bail!("{}", fill(s().err_several_image_keys, &[("service", service.to_string())]));
         }
         if let Some(parsed) = parse_value(line.text, colon)? {
             found = Some(FoundImage {
@@ -284,13 +285,13 @@ fn locate_image(content: &str, service: &str) -> Result<Option<FoundImage>> {
 /// Replaces the service's image value, which must currently be `from`.
 pub(super) fn replace_image(content: &str, service: &str, from: &str, to: &str) -> Result<String> {
     let Some(found) = locate_image(content, service)? else {
-        bail!("service {service} sans image dans le fichier compose");
+        bail!("{}", fill(s().err_service_no_image, &[("service", service.to_string())]));
     };
     if found.value != from {
-        bail!("le fichier compose déclare {} au lieu de {from}", found.value);
+        bail!("{}", fill(s().err_compose_declares, &[("declared", found.value.clone()), ("expected", from.to_string())]));
     }
     if to.is_empty() || to.contains(['\n', '\r', '"', '\'', '#']) || to.chars().any(char::is_whitespace) {
-        bail!("référence d’image invalide");
+        bail!("{}", s().err_invalid_image_ref);
     }
     let mut out = String::with_capacity(content.len() + to.len());
     out.push_str(&content[..found.start]);
@@ -315,18 +316,18 @@ fn config_paths(project: &Project) -> Vec<PathBuf> {
 }
 
 fn write_atomic(path: &Path, content: &str) -> Result<()> {
-    let metadata = std::fs::metadata(path).with_context(|| format!("lecture de {}", path.display()))?;
+    let metadata = std::fs::metadata(path).with_context(|| fill(s().err_reading, &[("path", path.display().to_string())]))?;
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("compose");
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let temporary = parent.join(format!(".{name}.dozy-{}-{nanos}.tmp", std::process::id()));
     let write = || -> Result<()> {
-        let mut file = std::fs::File::create(&temporary).with_context(|| format!("écriture de {}", temporary.display()))?;
+        let mut file = std::fs::File::create(&temporary).with_context(|| fill(s().err_writing, &[("path", temporary.display().to_string())]))?;
         file.write_all(content.as_bytes())?;
         file.sync_all()?;
         drop(file);
         std::fs::set_permissions(&temporary, metadata.permissions())?;
-        std::fs::rename(&temporary, path).with_context(|| format!("remplacement de {}", path.display()))?;
+        std::fs::rename(&temporary, path).with_context(|| fill(s().err_replacing, &[("path", path.display().to_string())]))?;
         Ok(())
     };
     let result = write();
@@ -339,18 +340,18 @@ fn write_atomic(path: &Path, content: &str) -> Result<()> {
 /// Checks that the compose files can be edited for this service without writing anything.
 pub(super) fn check_editable(project: &Project, service: &str, expected: &str) -> Result<()> {
     if project.config_files.is_empty() {
-        bail!("aucun fichier compose connu pour ce projet");
+        bail!("{}", s().err_no_compose_file);
     }
     for path in config_paths(project).iter().rev() {
-        let content = std::fs::read_to_string(path).with_context(|| format!("lecture de {}", path.display()))?;
+        let content = std::fs::read_to_string(path).with_context(|| fill(s().err_reading, &[("path", path.display().to_string())]))?;
         if let Some(value) = image_value(&content, service)? {
             if value == expected {
                 return Ok(());
             }
-            bail!("{} déclare {value} au lieu de {expected}", path.display());
+            bail!("{}", fill(s().err_file_declares, &[("path", path.display().to_string()), ("declared", value.clone()), ("expected", expected.to_string())]));
         }
     }
-    bail!("service {service} sans image dans les fichiers compose")
+    bail!("{}", fill(s().err_service_no_image_files, &[("service", service.to_string())]))
 }
 
 /// Makes the compose files declare `to` for that service. `from` is accepted as the current value
@@ -358,16 +359,16 @@ pub(super) fn check_editable(project: &Project, service: &str, expected: &str) -
 /// Compose validates the result; on any surprise the file is put back byte for byte.
 pub(super) async fn point(project: &Project, service: &str, from: &str, to: &str) -> Result<()> {
     if project.config_files.is_empty() {
-        bail!("aucun fichier compose connu pour ce projet");
+        bail!("{}", s().err_no_compose_file);
     }
     for path in config_paths(project).iter().rev() {
-        let content = std::fs::read_to_string(path).with_context(|| format!("lecture de {}", path.display()))?;
+        let content = std::fs::read_to_string(path).with_context(|| fill(s().err_reading, &[("path", path.display().to_string())]))?;
         let Some(value) = image_value(&content, service)? else { continue };
         if value == to {
             return Ok(());
         }
         if value != from {
-            bail!("{} déclare {value} au lieu de {from}", path.display());
+            bail!("{}", fill(s().err_file_declares, &[("path", path.display().to_string()), ("declared", value.clone()), ("expected", from.to_string())]));
         }
         let updated = replace_image(&content, service, from, to)?;
         write_atomic(path, &updated)?;
@@ -379,11 +380,11 @@ pub(super) async fn point(project: &Project, service: &str, from: &str, to: &str
             return Ok(());
         }
         if let Err(e) = write_atomic(path, &content) {
-            bail!("le fichier compose a été modifié mais Docker Compose le refuse ; remise en place impossible : {e:#}");
+            bail!("{}", fill(s().err_compose_refused, &[("error", format!("{e:#}"))]));
         }
-        bail!("le fichier compose a été remis en place : Docker Compose ne déclare pas {to} pour {service}");
+        bail!("{}", fill(s().err_compose_restored, &[("image", to.to_string()), ("service", service.to_string())]));
     }
-    bail!("service {service} sans image dans les fichiers compose")
+    bail!("{}", fill(s().err_service_no_image_files, &[("service", service.to_string())]))
 }
 
 #[cfg(test)]

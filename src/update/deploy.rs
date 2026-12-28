@@ -3,6 +3,7 @@
 use super::compose::{hold_name, release_hold};
 use super::{containers, lock, stopping};
 use crate::docker::{self, Container, Project};
+use crate::i18n::{fill, s};
 use crate::{App, now};
 use anyhow::{Result, anyhow, bail};
 use std::collections::BTreeMap;
@@ -33,7 +34,7 @@ pub async fn deploy(app: &App, name: &str) -> Result<String> {
 }
 
 async fn deploy_inner(app: &App, name: &str) -> Result<String> {
-    let hook = app.config.webhooks.iter().find(|w| w.name == name).ok_or_else(|| anyhow!("unknown webhook"))?;
+    let hook = app.config.webhooks.iter().find(|w| w.name == name).ok_or_else(|| anyhow!("{}", s().err_unknown_webhook))?;
     let held = lock(&app.config.data_dir).await?;
     if stopping(app) {
         bail!("shutting down");
@@ -97,7 +98,7 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
         .filter(|k| !after.get(*k).is_some_and(settled))
         .map(String::as_str)
         .collect();
-    bail!("not healthy after 3 minutes: {}", if sick.is_empty() { keys.join(", ") } else { sick.join(", ") })
+    bail!("{}", fill(s().err_not_healthy, &[("services", if sick.is_empty() { keys.join(", ") } else { sick.join(", ") })]))
 }
 
 #[cfg(test)]

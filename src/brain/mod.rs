@@ -4,6 +4,7 @@ mod openai;
 mod opencode;
 
 use crate::config::{self, Backend, Brain};
+use crate::i18n::s;
 use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use openai::openai;
@@ -82,7 +83,7 @@ pub async fn assess(
     let timeout = config::duration(&brain.timeout)?;
     let system = instructions(language);
     let reply = match brain.backend {
-        Backend::None => bail!("no summarizer configured"),
+        Backend::None => bail!("{}", s().err_no_summarizer),
         Backend::Openai => openai(brain, http, &system, &material, timeout).await?,
         Backend::Opencode => {
             let opencode = Opencode::new(brain, data_dir);

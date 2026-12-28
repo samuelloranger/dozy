@@ -3,6 +3,7 @@
 use super::security::refused;
 use super::shell::{Failure, Reply, error, reply};
 use crate::config::{self, Backend, Brain};
+use crate::i18n::s;
 use crate::{App, brain};
 use axum::Json;
 use axum::extract::State;
@@ -106,7 +107,7 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
     if let Some(url) = &base_url
         && !(url.starts_with("http://") || url.starts_with("https://"))
     {
-        return Ok(invalid("L’adresse doit commencer par http:// ou https://."));
+        return Ok(invalid(s().api_address_scheme));
     }
     let moved = base_url != next.base_url;
     next.base_url = base_url;
@@ -121,7 +122,7 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
         // Whoever can reach this page must not be able to send the stored key somewhere else.
         next.api_key_file = None;
         next.api_key_env = None;
-        note = "L’adresse a changé : saisis la clé de nouveau.";
+        note = s().api_address_changed;
     }
     Ok(match next.save(&app.config_path.with_file_name("brain.toml")) {
         Ok(()) => saved(&app, note),

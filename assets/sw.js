@@ -41,7 +41,7 @@ self.addEventListener('fetch', (event) => {
         } catch {
           const cached = await caches.match('/');
           if (cached) return cached;
-          return new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Dozy</title><p>Dozy est hors ligne.</p></html>', {
+          return new Response('<!doctype html><html lang="__DOZY_LANG__"><meta charset="utf-8"><title>Dozy</title><p>__DOZY_OFFLINE__</p></html>', {
             status: 503,
             headers: { 'Content-Type': 'text/html; charset=utf-8' },
           });

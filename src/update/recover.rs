@@ -3,6 +3,7 @@
 use super::apply::Change;
 use super::compose::{remember, switch_update, up_and_running};
 use crate::docker::Container;
+use crate::i18n::s;
 use crate::store::Update;
 use crate::{App, notify, now};
 use anyhow::{Result, anyhow};
@@ -39,11 +40,11 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
             let after = remember(app, &change.project.name, &services).await?;
             match switched {
                 Ok(()) if up_and_running(after.get(&u.key), &u.from_image) => Ok(()),
-                Ok(()) => Err(anyhow!("the service is not running")),
+                Ok(()) => Err(anyhow!("{}", s().err_not_running)),
                 Err(e) => Err(e),
             }
         }
-        None => Err(anyhow!("nothing recorded about this service")),
+        None => Err(anyhow!("{}", s().err_nothing_recorded)),
     };
     app.store.set_status(u.id, "failed", Some("interrupted"), now())?;
     if let Err(e) = &restored {
