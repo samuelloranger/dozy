@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
-  import { when, word } from '../lib/format.js';
+  import { word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
   import { filterSortServices } from '../lib/search.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
@@ -73,6 +73,18 @@
   const laneLabel = (value) =>
     value === 'auto' || value === 'ask' || value === 'never' ? t(`settings.lane.${value}`) : value;
 
+  // Only what differs from a running service that Dozy can judge.
+  function remarksOf(s) {
+    const remarks = [];
+    if (s.newer) remarks.push(['pill warn', t('services.newer_available', { version: s.newer })]);
+    if (s.state !== 'running') remarks.push(['pill neg', word(s.state)]);
+    if (s.proof !== 'probe' && s.proof !== 'healthcheck') remarks.push(['pill warn', t('services.proof_none')]);
+    if (!s.repo && s.source_kind !== 'local' && s.source_kind !== 'pinned') {
+      remarks.push(['pill warn', s.source_kind === 'none' ? t('services.notes_none') : t('services.notes_undeclared')]);
+    }
+    return remarks;
+  }
+
   const shown = $derived.by(() => {
     const needle = q.trim().toLowerCase();
     const filtered = services.filter(
@@ -107,7 +119,6 @@
       placeholder={t('services.search_placeholder')}
       aria-label={t('services.search_label')}
     />
-    <button class="btn" type="submit">{t('services.search_button')}</button>
   </form>
 
   <div class="list-controls">
@@ -162,44 +173,21 @@
   {:else}
     <table>
       <thead>
-        <tr><th>{t('services.col_service')}</th><th>{t('services.col_lane')}</th><th>{t('services.col_state')}</th><th>{t('services.col_proof')}</th><th>{t('services.col_notes')}</th></tr>
+        <tr><th>{t('services.col_service')}</th><th>{t('services.col_lane')}</th><th>{t('services.col_remarks')}</th></tr>
       </thead>
       <tbody>
         {#each shown as s (s.key)}
+          {@const remarks = remarksOf(s)}
           <tr>
             <td>
               <b><Link href={`/service/${s.key}`}>{s.name}</Link></b>
-              <span class="sub mono">{s.image_ref}</span>
-              {#if s.newer}
-                <span class="pill warn">{t('services.newer_available', { version: s.newer })}</span>
-              {/if}
+              <span class="sub mono image">{s.image_ref}</span>
             </td>
             <td data-l={t('services.col_lane')}><span class="pill">{laneLabel(s.lane)}</span></td>
-            <td><span class="pill">{word(s.state)}</span></td>
-            <td data-l={t('services.proof_label')}>
-              {#if s.proof === 'probe'}
-                {t('services.proof_probe')}
-              {:else if s.proof === 'healthcheck'}
-                {t('services.proof_healthcheck')}
-              {:else}
-                <span class="pill warn">{t('services.proof_none')}</span>
-              {/if}
-            </td>
-            <td data-l={t('services.notes_label')} class="mono">
-              {#if s.repo}
-                {s.repo}
-              {:else if s.source_kind === 'local'}
-                {t('services.notes_local')}
-              {:else if s.source_kind === 'pinned'}
-                {t('services.notes_pinned')}
-              {:else if s.source_kind === 'none'}
-                <span class="pill warn">{t('services.notes_none')}</span>
-              {:else}
-                <span class="pill warn">{t('services.notes_undeclared')}</span>
-              {/if}
-              {#if s.checked_at}
-                <span class="sub">{t('services.checked_at', { time: when(s.checked_at) })}</span>
-              {/if}
+            <td class="remarks">
+              {#each remarks as [kind, text] (text)}
+                <span class={kind}>{text}</span>
+              {/each}
             </td>
           </tr>
         {/each}

@@ -1,4 +1,4 @@
-import { t } from './i18n.svelte.js';
+import { localeTag, t } from './i18n.svelte.js';
 
 export function when(at) {
   if (!at) return '';
@@ -9,10 +9,11 @@ export function when(at) {
   if (days === 0) return hm;
   if (days === -1) return t('format.when.yesterday', { time: hm });
   if (days === 1) return t('format.when.tomorrow', { time: hm });
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d} ${hm}`;
+  const options =
+    Math.abs(days) < 7
+      ? { weekday: 'long' }
+      : { month: 'short', day: 'numeric', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric' };
+  return `${new Intl.DateTimeFormat(localeTag(), options).format(date)} ${hm}`;
 }
 
 export function clock(at) {

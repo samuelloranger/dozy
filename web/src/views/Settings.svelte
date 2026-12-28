@@ -5,6 +5,9 @@
   import { when, word } from '../lib/format.js';
   import { localeTag, setLocale, t } from '../lib/i18n.svelte.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
+  import SaveBar from '../lib/SaveBar.svelte';
+  import Toggle from '../lib/Toggle.svelte';
+  import Webhooks from '../lib/Webhooks.svelte';
   import Loading from '../lib/Loading.svelte';
 
   const lanes = $derived([
@@ -73,7 +76,6 @@
   let error = $state('');
   let loading = $state(true);
   let requestId = 0;
-  let formsLoaded = false;
   // Saved forms still waiting for the server's version of their values.
   const refill = new Set();
 
@@ -81,9 +83,14 @@
   const generalForms = {
     general: ['stacks_dir', 'public_url', 'interval', 'checkpoints', 'heartbeat_url', 'backup_dir', 'backup_max_age', 'github_token'],
     ntfy: ['ntfy_url', 'ntfy_topic', 'ntfy_token'],
-    webhooks: ['webhook_name', 'webhook_project', 'webhook_services', 'webhook_token', 'webhook_remove'],
   };
-  const blank = { ntfy_token: '', github_token: '', webhook_name: '', webhook_project: '', webhook_services: '', webhook_token: '', webhook_remove: 'no' };
+  const forms = ['updates', 'brain', ...Object.keys(generalForms)];
+  const blank = { ntfy_token: '', github_token: '' };
+  // What each form held when last filled: anything else is an unsaved change.
+  let snapshots = $state({});
+  const valuesOf = (name) =>
+    JSON.stringify(name === 'updates' ? updates : name === 'brain' ? brain : generalForms[name].map((key) => general[key]));
+  const dirty = (name) => snapshots[name] !== undefined && valuesOf(name) !== snapshots[name];
 
   function fillForm(name, json) {
     if (name === 'updates') {
@@ -94,6 +101,13 @@
     } else {
       for (const key of generalForms[name]) general[key] = key in blank ? blank[key] : (json.general?.[key] ?? '');
     }
+    snapshots[name] = valuesOf(name);
+  }
+
+  function revert(name) {
+    fillForm(name, data);
+    if (name === 'updates') setLocale(updates.language);
+    updatesError = brainError = generalError = '';
   }
 
   async function applied(form, note) {
@@ -119,7 +133,6 @@
   let general = $state({
     stacks_dir: '', public_url: '', interval: '', checkpoints: '', heartbeat_url: '',
     backup_dir: '', backup_max_age: '', ntfy_url: '', ntfy_topic: '', ntfy_token: '', github_token: '',
-    webhook_name: '', webhook_project: '', webhook_services: '', webhook_token: '', webhook_remove: 'no',
   });
   let savingGeneral = $state(false);
   let generalError = $state('');
@@ -240,10 +253,9 @@
       if (current !== requestId) return;
       data = json;
       error = '';
-      const fill = formsLoaded ? [...refill] : ['updates', 'brain', ...Object.keys(generalForms)];
+      // A form with unsaved edits keeps them; the others follow the server.
+      for (const name of forms) if (refill.has(name) || !dirty(name)) fillForm(name, json);
       refill.clear();
-      for (const name of fill) fillForm(name, json);
-      formsLoaded = true;
       if (!pushLoaded) {
         pushLoaded = true;
         loadPush();
@@ -415,7 +427,7 @@
         <div class="f">
           <label for="update_at">{t('settings.updates.updateAt')}</label>
           {#if managed('update_at')}<span class="pill warn">{t('settings.managed')}</span>{/if}
-          <input id="update_at" name="update_at" bind:value={updates.update_at} spellcheck="false" autocomplete="off"  disabled={managed('update_at')}/>
+          <input id="update_at" name="update_at" type="time" bind:value={updates.update_at} disabled={managed('update_at')} />
           <span class="note">{t('settings.updates.updateAtNote')}</span>
         </div>
         <div class="f">
@@ -436,16 +448,13 @@
         <div class="f">
           <label for="auto_rollback">{t('settings.updates.autoRollback')}</label>
           {#if managed('auto_rollback')}<span class="pill warn">{t('settings.managed')}</span>{/if}
-          <select id="auto_rollback" name="auto_rollback" bind:value={updates.auto_rollback} disabled={managed('auto_rollback')}>
-            <option value="yes">{t('settings.updates.autoRollbackYes')}</option>
-            <option value="no">{t('settings.updates.autoRollbackNo')}</option>
-          </select>
+          <Toggle id="auto_rollback" bind:value={updates.auto_rollback} disabled={managed('auto_rollback')} />
+          <span class="note">{t('settings.updates.autoRollbackNote')}</span>
         </div>
         <div class="f">
           <label for="digest_at">{t('settings.updates.digestAt')}</label>
           {#if managed('digest_at')}<span class="pill warn">{t('settings.managed')}</span>{/if}
-          <input id="digest_at" name="digest_at" bind:value={updates.digest_at} spellcheck="false" autocomplete="off"  disabled={managed('digest_at')}/>
-          <span class="note">HH:MM.</span>
+          <input id="digest_at" name="digest_at" type="time" bind:value={updates.digest_at} disabled={managed('digest_at')} />
         </div>
         <div class="f">
           <label for="language">{t('settings.language')}</label>
@@ -464,18 +473,13 @@
         <div class="f">
           <label for="self_update_check">{t('settings.selfUpdate.check')}</label>
           {#if managed('self_update_check')}<span class="pill warn">{t('settings.managed')}</span>{/if}
-          <select id="self_update_check" name="self_update_check" bind:value={updates.self_update_check} disabled={managed('self_update_check')}>
-            <option value="yes">{t('settings.selfUpdate.checkYes')}</option>
-            <option value="no">{t('settings.selfUpdate.checkNo')}</option>
-          </select>
+          <Toggle id="self_update_check" bind:value={updates.self_update_check} disabled={managed('self_update_check')} />
           <span class="note">{t('settings.selfUpdate.checkNote')}</span>
         </div>
         {#if updatesError}
           <p class="alert" role="alert">{updatesError}</p>
         {/if}
-        <button class="btn" type="submit" disabled={savingUpdates}>
-          {#if savingUpdates}{t('settings.saving')}{:else}{t('settings.save')}{/if}
-        </button>
+        <SaveBar dirty={dirty('updates')} saving={savingUpdates} onrevert={() => revert('updates')} />
       </form>
     </section>
     {/if}
@@ -537,9 +541,7 @@
         {#if brainError}
           <p class="alert" role="alert">{brainError}</p>
         {/if}
-        <button class="btn" type="submit" disabled={savingBrain}>
-          {#if savingBrain}{t('settings.saving')}{:else}{t('settings.save')}{/if}
-        </button>
+        <SaveBar dirty={dirty('brain')} saving={savingBrain} onrevert={() => revert('brain')} />
       </form>
       {#if data.brain.backend !== 'none'}
         <form class="more" onsubmit={(event) => { event.preventDefault(); testBrain(); }}>
@@ -723,7 +725,7 @@
           <label for="ntfy_token">{t('settings.general.ntfyToken')}</label>
           <input id="ntfy_token" type="password" bind:value={general.ntfy_token} autocomplete="off" disabled={data.general?.ntfy_token?.managed} />
           {#if data.general?.ntfy_token?.managed}
-            <span class="pill warn">{t('settings.managed')}</span>
+            <span class="pill warn">{t(`settings.managed.${data.general.ntfy_token.source}`)}</span>
           {:else}
             <span class="note">{data.general?.ntfy_token?.set ? t('settings.secretSet') : t('settings.secretUnset')}</span>
           {/if}
@@ -731,9 +733,7 @@
         {#if generalError}
           <p class="alert" role="alert">{generalError}</p>
         {/if}
-        <button class="btn" type="submit" disabled={savingGeneral}>
-          {#if savingGeneral}{t('settings.saving')}{:else}{t('settings.save')}{/if}
-        </button>
+        <SaveBar dirty={dirty('ntfy')} saving={savingGeneral} onrevert={() => revert('ntfy')} />
       </form>
     </section>
     {/if}
@@ -742,46 +742,11 @@
       <header>
         <h2>{t('settings.general.webhooks')}</h2>
       </header>
-      <form onsubmit={(event) => saveGeneral(event, 'webhooks')}>
-        {#if data.general?.webhooks?.length}
-          <dl class="kv">
-            {#each data.general.webhooks as hook (hook.name)}
-              <div><dt>{hook.name}</dt><dd>{hook.project} — {hook.services}</dd></div>
-            {/each}
-          </dl>
-        {/if}
-        <div class="f">
-          <label for="webhook_name">{t('settings.general.webhookName')}</label>
-          <input id="webhook_name" bind:value={general.webhook_name} spellcheck="false" autocomplete="off" />
-          <span class="note">{t('settings.general.webhookServicesNote')}</span>
-        </div>
-        <div class="f">
-          <label for="webhook_project">{t('settings.general.webhookProject')}</label>
-          <input id="webhook_project" bind:value={general.webhook_project} spellcheck="false" autocomplete="off" />
-        </div>
-        <div class="f">
-          <label for="webhook_services">{t('settings.general.webhookServices')}</label>
-          <input id="webhook_services" bind:value={general.webhook_services} spellcheck="false" autocomplete="off" />
-        </div>
-        <div class="f">
-          <label for="webhook_token">{t('settings.general.webhookToken')}</label>
-          <input id="webhook_token" type="password" bind:value={general.webhook_token} autocomplete="off" />
-          <span class="note">{t('settings.general.webhookTokenNote')}</span>
-        </div>
-        <div class="f">
-          <label for="webhook_remove">{t('settings.general.webhookRemove')}</label>
-          <select id="webhook_remove" bind:value={general.webhook_remove}>
-            <option value="no">{t('settings.selfUpdate.checkNo')}</option>
-            <option value="yes">{t('settings.selfUpdate.checkYes')}</option>
-          </select>
-        </div>
-        {#if generalError}
-          <p class="alert" role="alert">{generalError}</p>
-        {/if}
-        <button class="btn" type="submit" disabled={savingGeneral}>
-          {#if savingGeneral}{t('settings.saving')}{:else}{t('settings.save')}{/if}
-        </button>
-      </form>
+      <Webhooks
+        hooks={data.general?.webhooks ?? []}
+        publicUrl={data.general?.public_url ?? ''}
+        onsaved={(note) => applied('webhooks', note)}
+      />
     </section>
     {/if}
     {#if activeTab === 'general'}
@@ -835,7 +800,7 @@
           <input id="github_token" type="password" bind:value={general.github_token} autocomplete="off" disabled={data.general?.github_token?.managed} />
           <span class="note">{t('settings.general.githubTokenNote')}</span>
           {#if data.general?.github_token?.managed}
-            <span class="pill warn">{t('settings.managed')}</span>
+            <span class="pill warn">{t(`settings.managed.${data.general.github_token.source}`)}</span>
           {:else}
             <span class="note">{data.general?.github_token?.set ? t('settings.secretSet') : t('settings.secretUnset')}</span>
           {/if}
@@ -843,9 +808,7 @@
         {#if generalError}
           <p class="alert" role="alert">{generalError}</p>
         {/if}
-        <button class="btn" type="submit" disabled={savingGeneral}>
-          {#if savingGeneral}{t('settings.saving')}{:else}{t('settings.save')}{/if}
-        </button>
+        <SaveBar dirty={dirty('general')} saving={savingGeneral} onrevert={() => revert('general')} />
       </form>
     </section>
     {/if}
