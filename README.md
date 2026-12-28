@@ -49,7 +49,9 @@ Linux only (Dozy drives the host's Docker CLI), amd64 or arm64:
 ```sh
 curl -fsSL https://samlo.cloud/dozy/install.sh | sh
 mkdir -p ~/.config/dozy
-# copy examples/dozy.toml and examples/brain.toml there, set stacks_dir, then:
+curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/dozy.toml -o ~/.config/dozy/dozy.toml
+curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/brain.toml -o ~/.config/dozy/brain.toml
+# edit ~/.config/dozy/dozy.toml, set stacks_dir, then:
 dozy install service
 ```
 
@@ -69,8 +71,11 @@ Settings (or `self_update_check = true`) and it notifies you — ntfy, Web Push 
 the page, with the release notes — but installs nothing. Approving in the page, or running
 `dozy self-update`, downloads the new binary, verifies its SHA-256, keeps the previous one
 as `dozy.prev`, restarts the service and rolls the binary back if the new one does not
-answer `/healthz`. `dozy self-update --check` only reports. Re-running `install.sh` also
-works.
+answer `/healthz`. Approving in the page spawns a detached verifier (a transient systemd
+user unit running `dozy.prev`) before exiting, so the post-restart health check and
+rollback happen on that path too; without systemd the page asks for a manual restart,
+which is unverified. `dozy self-update --check` only reports. Re-running `install.sh`
+also works.
 
 ### Build from source
 

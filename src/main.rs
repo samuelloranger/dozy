@@ -96,6 +96,20 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Internal: the detached post-restart health check spawned by a page
+    /// self-update (runs as dozy.prev in a transient systemd unit). Not for
+    /// direct use.
+    #[command(hide = true)]
+    SelfUpdateVerify {
+        #[arg(long)]
+        listen: String,
+        #[arg(long)]
+        binary: PathBuf,
+        #[arg(long)]
+        tag: String,
+        #[arg(long, default_value = "en")]
+        language: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -112,9 +126,15 @@ async fn main() -> Result<()> {
             println!("dozy {}", version::CURRENT);
             return Ok(());
         }
-        Command::Install { .. } => return install::install_service(&listen_of(cli.config.as_deref())),
+        Command::Install { .. } => {
+            let config = config_path_of(cli.config.as_deref());
+            return install::install_service(&listen_of(&config), &config);
+        }
         Command::Uninstall { .. } => return install::uninstall_service(),
         Command::SelfUpdate { check } => return self_update_cli(cli.config.as_deref(), *check).await,
+        Command::SelfUpdateVerify { listen, binary, tag, language } => {
+            return self_update::verify_after_restart(listen, binary, tag, language);
+        }
         _ => {}
     }
     let app = app::load(cli.config)?;
@@ -138,23 +158,31 @@ async fn main() -> Result<()> {
         Command::Status => commands::status(&app)?,
         Command::TestBrain => commands::test_brain(&app).await?,
         Command::Digest { send } => commands::digest(&app, send).await?,
-        Command::Version | Command::Install { .. } | Command::Uninstall { .. } | Command::SelfUpdate { .. } => unreachable!(),
+        Command::Version
+        | Command::Install { .. }
+        | Command::Uninstall { .. }
+        | Command::SelfUpdate { .. }
+        | Command::SelfUpdateVerify { .. } => unreachable!(),
     }
     Ok(())
 }
 
-/// The configured listen address when a config loads, the default otherwise.
-fn listen_of(config: Option<&std::path::Path>) -> String {
+/// The resolved dozy.toml path: `--config`/`DOZY_CONFIG` when given, the
+/// default otherwise, made absolute so a unit file can pin it as-is.
+fn config_path_of(config: Option<&std::path::Path>) -> PathBuf {
     let path = config.map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/dozy/dozy.toml")
     });
-    config::Config::load(&path).map(|c| c.listen).unwrap_or_else(|_| "127.0.0.1:7430".into())
+    std::path::absolute(&path).unwrap_or(path)
+}
+
+/// The configured listen address when a config loads, the default otherwise.
+fn listen_of(path: &std::path::Path) -> String {
+    config::Config::load(path).map(|c| c.listen).unwrap_or_else(|_| "127.0.0.1:7430".into())
 }
 
 async fn self_update_cli(config_path: Option<&std::path::Path>, check_only: bool) -> Result<()> {
-    let path = config_path.map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/dozy/dozy.toml")
-    });
+    let path = config_path_of(config_path);
     let loaded = config::Config::load(&path).ok();
     if let Some(config) = &loaded {
         i18n::set_language(&config.language);
@@ -177,7 +205,10 @@ async fn self_update_cli(config_path: Option<&std::path::Path>, check_only: bool
         }
         return Ok(());
     }
-    let listen = loaded.map(|c| c.listen).unwrap_or_else(|| "127.0.0.1:7430".into());
-    println!("{}", self_update::apply_from_cli(&http, token.as_deref(), &listen).await?);
+    let (listen, data_dir) = match loaded {
+        Some(config) => (config.listen, Some(config.data_dir)),
+        None => ("127.0.0.1:7430".into(), None),
+    };
+    println!("{}", self_update::apply_from_cli(&http, token.as_deref(), &listen, data_dir.as_deref()).await?);
     Ok(())
 }

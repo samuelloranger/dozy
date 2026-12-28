@@ -11,6 +11,10 @@
 The binary must report the tag: the workflow injects `DOZY_VERSION` (tag without `v`) at
 build time, and self-update refuses a staged binary whose `--version` disagrees.
 
+The docs site is served under `samlo.cloud/dozy/`, so `docs/.vitepress/config.mts`
+defaults its base to `/dozy/`; production needs no `DOCS_BASE`. Set `DOCS_BASE=/` only
+to preview the site at a domain root.
+
 ## Release workflow
 
 Copy this to `.github/workflows/release.yml` (it lives here because the Muse GitHub App

@@ -209,6 +209,7 @@ strings! {
     self_update_no_asset: "release {tag} has no binary for this machine", "la release {tag} n’a pas de binaire pour cette machine";
     self_update_staged_refused: "the downloaded {tag} binary does not run or reports another version; refusing", "le binaire {tag} téléchargé ne roule pas ou rapporte une autre version ; refus";
     self_update_unsupported_arch: "no Dozy release binary for architecture {arch}", "aucun binaire de release Dozy pour l’architecture {arch}";
+    self_update_verifier_failed: "could not start the post-restart health check ({error}); the previous binary was put back and nothing was restarted", "impossible de démarrer la vérification post-redémarrage ({error}) ; l’ancien binaire a été remis et rien n’a redémarré";
     api_self_update_restarting: "New binary installed; Dozy restarts now.", "Nouveau binaire installé ; Dozy redémarre maintenant.";
     api_self_update_manual_restart: "New binary installed; restart Dozy to run it.", "Nouveau binaire installé ; redémarre Dozy pour le rouler.";
 

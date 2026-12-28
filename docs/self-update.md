@@ -10,6 +10,13 @@ in the page showing current → latest with a link to the release notes — and 
 Approving in the page, or running `dozy self-update`, downloads the new binary, verifies
 its SHA-256 against the release `checksums.txt`, keeps the previous binary as `dozy.prev`,
 restarts the service, and rolls the binary back if the new one does not answer `/healthz`.
+The CLI checks from the same process after restarting the service itself. The page has
+to exit for systemd to start the new binary, so before exiting it spawns a detached
+verifier — a transient systemd user unit running `dozy.prev` — that waits for the old
+process to go down, then for `/healthz` to answer, and rolls back and restarts the
+service when it does not. If that verifier cannot be started, nothing is restarted: the
+previous binary is put back and the page says so. Without systemd, the page installs the
+binary and asks for a manual restart, which is unverified.
 
 ```sh
 dozy self-update --check  # only report whether a newer version exists

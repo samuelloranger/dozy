@@ -12,7 +12,9 @@ Linux only (Dozy drives the host's Docker CLI), amd64 or arm64.
 ```sh
 curl -fsSL https://samlo.cloud/dozy/install.sh | sh
 mkdir -p ~/.config/dozy
-# copy examples/dozy.toml and examples/brain.toml there, set stacks_dir, then:
+curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/dozy.toml -o ~/.config/dozy/dozy.toml
+curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/brain.toml -o ~/.config/dozy/brain.toml
+# edit ~/.config/dozy/dozy.toml, set stacks_dir, then:
 dozy install service
 ```
 

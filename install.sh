@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Dozy from its GitHub releases:  curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/install.sh | sh
+# Install Dozy from its GitHub releases:  curl -fsSL https://samlo.cloud/dozy/install.sh | sh
 # DOZY_VERSION pins a release (v0.2.0), DOZY_INSTALL_DIR picks the directory,
 # GITHUB_TOKEN is only needed while the repository is private.
 set -eu
@@ -83,6 +83,8 @@ cat <<EOF
 
 Next steps:
   mkdir -p ~/.config/dozy
-  # copy examples/dozy.toml and examples/brain.toml there, set stacks_dir, then:
+  curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/dozy.toml -o ~/.config/dozy/dozy.toml
+  curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/brain.toml -o ~/.config/dozy/brain.toml
+  # edit ~/.config/dozy/dozy.toml, set stacks_dir, then:
   dozy install service
 EOF

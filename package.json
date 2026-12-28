@@ -1,1 +1,1 @@
-{"devDependencies":{"vitepress":"1.6.4"},"name":"dozy-docs","private":true,"scripts":{"docs:build":"cp install.sh docs/public/install.sh && vitepress build docs","docs:dev":"vitepress dev docs","docs:preview":"vitepress preview docs"}}
+{"devDependencies":{"vitepress":"1.6.4"},"name":"dozy-docs","private":true,"scripts":{"docs:build":"cp install.sh docs/public/install.sh && vitepress build docs","docs:dev":"cp install.sh docs/public/install.sh && vitepress dev docs","docs:preview":"vitepress preview docs"}}

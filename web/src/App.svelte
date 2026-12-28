@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { apiPost, app, setSaved, startStream } from './lib/state.svelte.js';
   import { when } from './lib/format.js';
   import { setLocale, t } from './lib/i18n.svelte.js';
@@ -35,8 +35,12 @@
   const mobileLabel = $derived(app.connected ? t('app.live') : app.everConnected ? t('app.offline') : t('app.connecting'));
   const offline = $derived(!app.connected && app.everConnected);
 
+  // Track only the server's language: setLocale reads i18n.locale, and tracking
+  // that too would re-run this effect on every preview change in Settings and
+  // immediately undo it.
+  const serverLanguage = $derived(app.shell.language);
   $effect(() => {
-    if (app.shell.language) setLocale(app.shell.language);
+    if (serverLanguage) untrack(() => setLocale(serverLanguage));
   });
 
   let updatingSelf = $state(false);

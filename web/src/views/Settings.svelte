@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { apiGet, apiPost, app, setSaved, setTitle } from '../lib/state.svelte.js';
   import * as pushClient from '../lib/push.js';
   import { when, word } from '../lib/format.js';
@@ -180,6 +181,16 @@
     setTitle(t('app.nav.settings'));
   });
 
+  // The language select previews live via setLocale; only a successful save
+  // makes that preview the server's language.
+  let languageSaved = false;
+
+  onDestroy(() => {
+    // Leaving without saving the previewed language (including via another
+    // form's SavedView, which also sets app.saved) restores the server's.
+    if (!languageSaved && app.shell.language) setLocale(app.shell.language);
+  });
+
   async function saveUpdates(event) {
     event.preventDefault();
     if (savingUpdates) return;
@@ -195,6 +206,7 @@
         language: updates.language,
         self_update_check: updates.self_update_check,
       });
+      languageSaved = true;
       setSaved(result?.note ?? '', '/settings');
     } catch (e) {
       updatesError = e instanceof Error ? e.message : String(e);

@@ -60,7 +60,7 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
         },
         "self_update": {
             "current": crate::version::CURRENT,
-            "available": app.store.meta("self_update_available")?.filter(|v| !v.is_empty()),
+            "available": crate::self_update::served_available(app.store.meta("self_update_available")?),
             "checked_at": app.store.meta("self_update_checked_at")?.and_then(|v| v.parse::<i64>().ok()),
         },
         "brain": { "backend": backend, "base_url": brain.base_url.as_deref().unwrap_or(""), "model": brain.model },
@@ -82,8 +82,11 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
-        ("language", toml::Value::from(config::normalize_language(field(&form, "language")))),
     ];
+    // Absent or empty means "unchanged": normalizing "" would flip fr to en.
+    if !field(&form, "language").is_empty() {
+        pairs.push(("language", toml::Value::from(config::normalize_language(field(&form, "language")))));
+    }
     if form.contains_key("self_update_check") {
         pairs.push(("self_update_check", toml::Value::from(field(&form, "self_update_check") == "yes")));
     }
@@ -181,8 +184,11 @@ pub(super) async fn self_update_check(State(app): State<Arc<App>>, headers: Head
 }
 
 /// The owner's approval from the page: install the verified binary, then exit so the
-/// service manager starts the new one. Without systemd, say a manual restart is needed
-/// instead of exiting into nothing.
+/// service manager starts the new one. Like the CLI path, the new binary is
+/// health-checked and rolled back when it does not answer — here by a detached
+/// verifier (see `self_update::spawn_verifier`), since this process has to exit
+/// for the restart to happen. Without systemd, say a manual restart is needed
+/// instead of exiting into nothing; that restart is then unverified.
 pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     if let Some(no) = refused(&headers) {
         return no;
@@ -193,13 +199,21 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
         Ok(None) => return invalid(&crate::i18n::fill(s().self_update_up_to_date, &[("version", crate::version::CURRENT.to_string())])),
         Err(e) => return invalid(&format!("{e:#}")),
     };
-    if let Err(e) = crate::self_update::apply(&app.http, token.as_deref(), &available).await {
-        return invalid(&format!("{e:#}"));
-    }
-    let _ = app.store.set_meta("self_update_available", "");
+    let binary = match crate::self_update::apply(&app.http, token.as_deref(), &available).await {
+        Ok(binary) => binary,
+        Err(e) => return invalid(&format!("{e:#}")),
+    };
     if std::env::var_os("INVOCATION_ID").is_some() {
+        if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config.listen, &available.tag, &app.config.language) {
+            // No verifier, no blind restart: put the previous binary back and
+            // keep running it. The recorded tag stays, so the banner remains.
+            let _ = crate::self_update::rollback_binary();
+            return invalid(&crate::i18n::fill(s().self_update_verifier_failed, &[("error", format!("{e:#}"))]));
+        }
+        let _ = app.store.set_meta("self_update_available", "");
         saved(&app, s().api_self_update_restarting)
     } else {
+        let _ = app.store.set_meta("self_update_available", "");
         Json(json!({ "note": s().api_self_update_manual_restart })).into_response()
     }
 }

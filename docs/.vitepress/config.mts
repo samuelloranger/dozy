@@ -4,7 +4,9 @@ const hostname = process.env.DOCS_HOSTNAME;
 
 export default defineConfig({
   lang: "en-US",
-  base: process.env.DOCS_BASE || "/",
+  // Production serves the site under samlo.cloud/dozy/, so that is the default;
+  // set DOCS_BASE=/ to preview at a domain root instead.
+  base: process.env.DOCS_BASE || "/dozy/",
   title: "dozy",
   description: "Safely watch, review, and apply Docker Compose image updates",
   ...(hostname ? { sitemap: { hostname } } : {}),
