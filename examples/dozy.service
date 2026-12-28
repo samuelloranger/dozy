@@ -5,7 +5,7 @@ Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=%h/.local/bin/dozy serve
+ExecStart=%h/.local/bin/dozy --config %h/.config/dozy/dozy.toml serve
 Restart=always
 RestartSec=5
 KillMode=mixed

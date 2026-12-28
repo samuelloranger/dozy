@@ -56,6 +56,12 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
             "auto_rollback": if app.config.auto_rollback { "yes" } else { "no" },
             "digest_at": app.config.digest_at,
             "language": app.config.language,
+            "self_update_check": if app.config.self_update_check { "yes" } else { "no" },
+        },
+        "self_update": {
+            "current": crate::version::CURRENT,
+            "available": crate::self_update::served_available(app.store.meta("self_update_available")?),
+            "checked_at": app.store.meta("self_update_checked_at")?.and_then(|v| v.parse::<i64>().ok()),
         },
         "brain": { "backend": backend, "base_url": brain.base_url.as_deref().unwrap_or(""), "model": brain.model },
         "checkpoints": app.config.checkpoints.join(", "),
@@ -70,18 +76,21 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(no) = refused(&headers) {
         return no;
     }
-    let mut change = table(vec![
+    let mut pairs = vec![
         ("update_at", toml::Value::from(field(&form, "update_at"))),
         ("digest_at", toml::Value::from(field(&form, "digest_at"))),
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
-    ]);
-    // A page that does not send it (a tab left open across an upgrade) keeps the current one.
-    let language = field(&form, "language");
-    if !language.is_empty() {
-        change.insert("language".into(), config::normalize_language(language).into());
+    ];
+    // Absent or empty means "unchanged": normalizing "" would flip fr to en.
+    if !field(&form, "language").is_empty() {
+        pairs.push(("language", toml::Value::from(config::normalize_language(field(&form, "language")))));
     }
+    if form.contains_key("self_update_check") {
+        pairs.push(("self_update_check", toml::Value::from(field(&form, "self_update_check") == "yes")));
+    }
+    let change = table(pairs);
     match config::save_overrides(&app.config_path, change) {
         Ok(()) => saved(&app, ""),
         Err(e) => invalid(&format!("{e:#}")),
@@ -152,4 +161,59 @@ pub(super) async fn test_brain(State(app): State<Arc<App>>, headers: HeaderMap) 
         Err(e) => json!({ "failure": format!("{e:#}") }),
     })
     .into_response()
+}
+
+fn github_token(app: &App) -> Option<String> {
+    app.config.github.token.read().ok().flatten().or_else(|| std::env::var("GITHUB_TOKEN").ok())
+}
+
+/// Records what the latest release is, without installing anything.
+pub(super) async fn self_update_check(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Some(no) = refused(&headers) {
+        return no;
+    }
+    match crate::self_update::check(&app.http, github_token(&app).as_deref()).await {
+        Ok(available) => {
+            let tag = available.map(|a| a.tag).unwrap_or_default();
+            let _ = app.store.set_meta("self_update_available", &tag);
+            let _ = app.store.set_meta("self_update_checked_at", &crate::now().to_string());
+            Json(json!({ "available": if tag.is_empty() { None } else { Some(tag) }, "current": crate::version::CURRENT })).into_response()
+        }
+        Err(e) => invalid(&format!("{e:#}")),
+    }
+}
+
+/// The owner's approval from the page: install the verified binary, then exit so the
+/// service manager starts the new one. Like the CLI path, the new binary is
+/// health-checked and rolled back when it does not answer — here by a detached
+/// verifier (see `self_update::spawn_verifier`), since this process has to exit
+/// for the restart to happen. Without systemd, say a manual restart is needed
+/// instead of exiting into nothing; that restart is then unverified.
+pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Some(no) = refused(&headers) {
+        return no;
+    }
+    let token = github_token(&app);
+    let available = match crate::self_update::check(&app.http, token.as_deref()).await {
+        Ok(Some(available)) => available,
+        Ok(None) => return invalid(&crate::i18n::fill(s().self_update_up_to_date, &[("version", crate::version::CURRENT.to_string())])),
+        Err(e) => return invalid(&format!("{e:#}")),
+    };
+    let binary = match crate::self_update::apply(&app.http, token.as_deref(), &available).await {
+        Ok(binary) => binary,
+        Err(e) => return invalid(&format!("{e:#}")),
+    };
+    if std::env::var_os("INVOCATION_ID").is_some() {
+        if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config.listen, &available.tag, &app.config.language) {
+            // No verifier, no blind restart: put the previous binary back and
+            // keep running it. The recorded tag stays, so the banner remains.
+            let _ = crate::self_update::rollback_binary();
+            return invalid(&crate::i18n::fill(s().self_update_verifier_failed, &[("error", format!("{e:#}"))]));
+        }
+        let _ = app.store.set_meta("self_update_available", "");
+        saved(&app, s().api_self_update_restarting)
+    } else {
+        let _ = app.store.set_meta("self_update_available", "");
+        Json(json!({ "note": s().api_self_update_manual_restart })).into_response()
+    }
 }

@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { app, startStream } from './lib/state.svelte.js';
+  import { apiPost, app, setSaved, startStream } from './lib/state.svelte.js';
   import { when } from './lib/format.js';
   import { setLocale, t } from './lib/i18n.svelte.js';
   import Icon from './lib/Icon.svelte';
@@ -35,12 +35,30 @@
   const mobileLabel = $derived(app.connected ? t('app.live') : app.everConnected ? t('app.offline') : t('app.connecting'));
   const offline = $derived(!app.connected && app.everConnected);
 
-  // Apply the server's language only when it changes, so that a preview in Settings survives
-  // the live refreshes. setLocale reads the locale, hence untrack.
+  // Track only the server's language: setLocale reads i18n.locale, and tracking
+  // that too would re-run this effect on every preview change in Settings and
+  // immediately undo it.
   const serverLanguage = $derived(app.shell.language);
   $effect(() => {
     if (serverLanguage) untrack(() => setLocale(serverLanguage));
   });
+
+  let updatingSelf = $state(false);
+  let selfUpdateError = $state('');
+
+  async function updateSelf() {
+    if (updatingSelf) return;
+    updatingSelf = true;
+    selfUpdateError = '';
+    try {
+      const result = await apiPost('/api/settings/self-update/apply');
+      setSaved(result?.note ?? '', '/settings');
+    } catch (e) {
+      selfUpdateError = e instanceof Error ? e.message : String(e);
+    } finally {
+      updatingSelf = false;
+    }
+  }
 
   onMount(() => startStream());
 </script>
@@ -77,6 +95,18 @@
   <main class="sheet" id="view" tabindex="-1">
     {#if offline}
       <p class="banner" role="status">{t('app.offlineBanner')}</p>
+    {/if}
+    {#if app.shell.self_update?.available}
+      <p class="banner" role="status">
+        {t('app.selfUpdate.banner', { latest: app.shell.self_update.available, current: app.shell.self_update.current })}
+        <a href={`https://github.com/samuelloranger/dozy/releases/tag/${app.shell.self_update.available}`} target="_blank" rel="noreferrer">
+          {t('app.selfUpdate.notes')}
+        </a>
+        <button class="btn" type="button" onclick={updateSelf} disabled={updatingSelf}>
+          {#if updatingSelf}{t('app.selfUpdate.updating')}{:else}{t('app.selfUpdate.update')}{/if}
+        </button>
+        {#if selfUpdateError}<span role="alert">{selfUpdateError}</span>{/if}
+      </p>
     {/if}
     {#key app.route.full}
       {#if app.saved}

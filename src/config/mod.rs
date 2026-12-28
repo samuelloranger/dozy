@@ -41,6 +41,9 @@ pub struct Config {
     /// UI and summarizer language: "en" (default) or "fr".
     #[serde(default = "default_language")]
     pub language: String,
+    /// Daily check for a newer Dozy release: notifies only, applying waits for approval.
+    #[serde(default)]
+    pub self_update_check: bool,
     /// Pinged after each successful cycle (an external monitor alerts when it stops).
     pub heartbeat_url: Option<String>,
     pub ntfy: Option<Ntfy>,

@@ -1,0 +1,78 @@
+# How it works
+
+Dozy runs on the Docker host as a single binary (systemd user service, no container, no
+mounted Docker socket — it drives the host's `docker` and `docker compose` CLI). It watches
+Compose projects whose working directory is under `stacks_dir`, skipping one-off containers.
+A service can opt out with the label `dozy.update=false` (Arcane's
+`com.getarcaneapp.arcane.updater=false` is honored too).
+
+## Observation
+
+Every `interval` (30 seconds by default) Dozy records each watched service: Docker state,
+healthcheck status, restart count, OOM kills, and — if a `probe` URL is configured for the
+service — whether that HTTP endpoint answers. A hard failure is recognized immediately:
+restart loop (3+ restarts), unhealthy healthcheck, OOM, exited on its own, never started, or
+3 probe failures in a row. One-shot jobs that exit with code 0 are not failures.
+
+## Finding updates
+
+At `update_at` (unset = observation-only, nothing is pulled or applied), Dozy pulls new
+images, records what changed, and gathers release notes — from the image's OCI labels, or
+from the per-service `notes = "github:owner/repo"` override. An optional
+[summarizer](/configuration#summarizer-optional) assesses the risk of the notes; it can only
+hold an update back, never authorize one, and it runs without tools.
+
+## Lanes
+
+Each service is in one lane (`default_lane`, overridable per service):
+
+| Lane | Behavior |
+| --- | --- |
+| `auto` | Apply on schedule, then watch. |
+| `ask` (default) | Record the update and wait for your approval in the page or CLI. |
+| `never` | Never touch it. |
+
+Even in the `auto` lane, an update is held for review when:
+
+- it is a **major version** bump (`1.4.2 → 2.0.0`),
+- the summarizer rates the release notes **high risk** (breaking changes),
+- the service is **stateful** (a `backup` prefix is declared) and no fresh dump exists,
+- the service is stateful and the summarizer is configured but **did not answer**,
+- the image is **immature**: seen for less than `min_age`.
+
+Held and waiting updates can be applied, held aside, or re-proposed from the page
+(`dozy apply|hold|release <id>` on the CLI).
+
+## Backups before stateful updates
+
+Declaring `backup = "prefix_"` for a service makes it stateful. With `backup_dir` set, Dozy
+only applies when a dump matching the prefix is younger than `backup_max_age` (24 hours by
+default). With `backup_command` configured, the page offers "back up, then apply". Have the
+backup job give a dump its final name only once complete: a recent file counts even if the
+command then fails.
+
+## Verdict and rollback
+
+After applying, Dozy watches the service through `checkpoints` — `10m`, `1h`, `6h`, `23h` by
+default. A service still under watch is skipped by the daily run. The final verdict is never
+"healthy" without proof:
+
+- **Ok** — watched the whole window, and the healthcheck is healthy or the probe succeeded.
+- **Untested** — nothing wrong was seen, but nothing proves it works either.
+- **Failed** — a hard failure was observed.
+- **Stopped** — the service is not running at the end.
+
+The previous image is preserved for rollback. Automatic rollback (`auto_rollback`, on by
+default) happens only when it cannot lose data: a stateless service that broke before the
+first checkpoint. Stateful services never roll back automatically. Manual rollback is always
+available (`dozy rollback <id>`); for a tag bump it restores the previous tag.
+
+## Tag bumps and deploys
+
+The web app can bump a written image tag in a Compose file: Dozy edits only the `image:`
+value (preserving style and comments), validates the project with `docker compose config`,
+pulls, recreates, and watches through the same update flow. Image values coming from
+variables are refused.
+
+[Deployment webhooks](/configuration#deployment-webhooks) pull and start configured services
+in order (one-shot migrations run), for CI-driven deploys.

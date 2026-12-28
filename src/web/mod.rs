@@ -40,6 +40,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/settings/updates", post(settings::save_updates))
         .route("/api/settings/brain", post(settings::save_brain))
         .route("/api/settings/test", post(settings::test_brain))
+        .route("/api/settings/self-update/check", post(settings::self_update_check))
+        .route("/api/settings/self-update/apply", post(settings::self_update_apply))
         .route("/api/push", get(push::status))
         .route("/api/push/subscribe", post(push::subscribe))
         .route("/api/push/unsubscribe", post(push::unsubscribe))

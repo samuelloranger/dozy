@@ -196,6 +196,23 @@ strings! {
     err_model_required: "brain.toml: `model` is required", "brain.toml : `model` est requis";
     err_base_url_required: "brain.toml: `base_url` is required for the openai backend", "brain.toml : `base_url` est requis pour le backend openai";
 
+    // Dozy updating itself: the check notifies, applying waits for approval.
+    notify_self_update_title: "Dozy: a new version is available", "Dozy : une nouvelle version est disponible";
+    notify_self_update: "Dozy {tag} is out (you run {current}). Nothing was installed: approve it in Settings, or run `dozy self-update`.", "Dozy {tag} est sorti (tu roules {current}). Rien n’a été installé : approuve-le dans les réglages, ou lance `dozy self-update`.";
+    self_update_up_to_date: "dozy {version} is up to date", "dozy {version} est à jour";
+    self_update_available: "dozy {tag} is available (you run {current}); `dozy self-update` installs it", "dozy {tag} est disponible (tu roules {current}) ; `dozy self-update` l’installe";
+    self_update_installed_restart: "dozy {tag} installed; restart Dozy to run it (previous binary kept as dozy.prev)", "dozy {tag} installé ; redémarre Dozy pour le rouler (ancien binaire gardé comme dozy.prev)";
+    self_update_installed_healthy: "dozy {tag} installed, service restarted, health check OK (previous binary kept as dozy.prev)", "dozy {tag} installé, service redémarré, health check OK (ancien binaire gardé comme dozy.prev)";
+    self_update_rolled_back: "dozy {tag} did not answer its health check; the previous binary was put back", "dozy {tag} n’a pas répondu à son health check ; l’ancien binaire a été remis";
+    self_update_checksum_mismatch: "the downloaded binary does not match checksums.txt; refusing", "le binaire téléchargé ne correspond pas à checksums.txt ; refus";
+    self_update_no_checksum: "checksums.txt does not list this binary for {tag}; refusing", "checksums.txt ne liste pas ce binaire pour {tag} ; refus";
+    self_update_no_asset: "release {tag} has no binary for this machine", "la release {tag} n’a pas de binaire pour cette machine";
+    self_update_staged_refused: "the downloaded {tag} binary does not run or reports another version; refusing", "le binaire {tag} téléchargé ne roule pas ou rapporte une autre version ; refus";
+    self_update_unsupported_arch: "no Dozy release binary for architecture {arch}", "aucun binaire de release Dozy pour l’architecture {arch}";
+    self_update_verifier_failed: "could not start the post-restart health check ({error}); the previous binary was put back and nothing was restarted", "impossible de démarrer la vérification post-redémarrage ({error}) ; l’ancien binaire a été remis et rien n’a redémarré";
+    api_self_update_restarting: "New binary installed; Dozy restarts now.", "Nouveau binaire installé ; Dozy redémarre maintenant.";
+    api_self_update_manual_restart: "New binary installed; restart Dozy to run it.", "Nouveau binaire installé ; redémarre Dozy pour le rouler.";
+
     // Command line.
     cli_no_notes: "no notes found", "aucune note trouvée";
     cli_status: "{services} services, {watching} under watch", "{services} services, {watching} sous surveillance";

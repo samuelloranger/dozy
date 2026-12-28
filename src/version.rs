@@ -1,5 +1,12 @@
 //! Version numbers as images and releases write them.
 
+/// The running binary's version: injected by the release workflow (`DOZY_VERSION`,
+/// the tag without its `v`), the Cargo version for local builds.
+pub const CURRENT: &str = match option_env!("DOZY_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Version {
     pub v_prefix: bool,

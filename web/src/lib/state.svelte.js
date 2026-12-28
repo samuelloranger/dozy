@@ -32,7 +32,7 @@ function parseRoute() {
 }
 
 export const app = $state({
-  shell: { needs: 0, checked_at: null, update_at: null, csrf: null, language: null },
+  shell: { needs: 0, checked_at: null, update_at: null, csrf: null, language: null, self_update: null },
   connected: false,
   everConnected: false,
   route: parseRoute(),

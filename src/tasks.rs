@@ -1,7 +1,7 @@
 //! The long-running service: the observer, the summaries, the daily update and the daily message.
 
 use crate::update::{self, Mode};
-use crate::{App, config, enrich, notify, now, observe, sources, web};
+use crate::{App, config, enrich, notify, now, observe, self_update, sources, web};
 use anyhow::Result;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -80,6 +80,41 @@ async fn observer(app: Arc<App>) -> Result<()> {
 }
 
 
+/// The daily self-update check, when opted in: it records and notifies, never installs.
+/// Applying is the owner's approval, in Settings or with `dozy self-update`.
+async fn self_update_daily(app: Arc<App>) {
+    if !app.config.self_update_check {
+        return;
+    }
+    while !app.stopping.load(Ordering::SeqCst) {
+        match due(&app, &app.config.digest_at, "self_update_day") {
+            Ok(true) => {
+                let _ = app.store.set_meta("self_update_day", &today());
+                let token = app.config.github.token.read().ok().flatten();
+                match self_update::check(&app.http, token.as_deref()).await {
+                    Ok(Some(available)) => {
+                        let _ = app.store.set_meta("self_update_available", &available.tag);
+                        let _ = app.store.set_meta("self_update_checked_at", &now().to_string());
+                        if app.store.meta("self_update_notified").ok().flatten().as_deref() != Some(&available.tag)
+                            && notify::self_update_available(&app, &available.tag).await.is_ok()
+                        {
+                            let _ = app.store.set_meta("self_update_notified", &available.tag);
+                        }
+                    }
+                    Ok(None) => {
+                        let _ = app.store.set_meta("self_update_available", "");
+                        let _ = app.store.set_meta("self_update_checked_at", &now().to_string());
+                    }
+                    Err(e) => eprintln!("self-update check: {e:#}"),
+                }
+            }
+            Ok(false) => {}
+            Err(e) => eprintln!("self-update check: {e:#}"),
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+}
+
 pub async fn serve(app: Arc<App>) -> Result<()> {
     let observer = tokio::spawn(observer(app.clone()));
     let summaries = app.clone();
@@ -96,6 +131,7 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
         }
     });
     tokio::spawn(update_daily(app.clone()));
+    tokio::spawn(self_update_daily(app.clone()));
     let web = tokio::spawn(web::serve(app.clone()));
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {

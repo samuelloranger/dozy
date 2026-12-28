@@ -1,0 +1,71 @@
+# FAQ and troubleshooting
+
+## Dozy does nothing / never applies updates
+
+Dozy is observation-only until `update_at` is set. Add a daily time in `dozy.toml` or in
+Settings, and check the service's lane: `ask` waits for approval, `never` is never touched.
+An `auto` update can still be held — major version, high-risk notes, missing fresh backup,
+missing summary for a stateful service, or an image younger than `min_age`. The update's
+page in the web app says which reason applies. See [How it works](/how-it-works#lanes).
+
+## A service is not watched
+
+Only Compose projects whose working directory is under `stacks_dir` are watched, one-off
+containers are skipped, and a service with `dozy.update=false` (or Arcane's opt-out label)
+is excluded. `ignore = true` in `[services."project/service"]` also excludes it.
+`dozy status` prints what is being watched.
+
+## Dozy refuses to start on `0.0.0.0:7430`
+
+That is the fail-closed listener rule: a non-loopback `listen` requires both `auth_header`
+and `proxy_secret`. See [Security model](/security#authentication-is-delegated-and-fail-closed).
+
+## The page loads but actions fail behind my reverse proxy
+
+Mutating calls need the CSRF token the page was served with, and API routes must stay behind
+the proxy's authentication while the PWA install endpoints pass through without a login
+redirect. Check that the proxy forwards `X-Dozy-Proxy` with the configured secret and does
+not strip the login header. See [Configuration](/configuration#web-app-and-access).
+
+## Web Push does not arrive on iPhone
+
+iOS requires the PWA to be installed first: Safari → **Share → Add to Home Screen**
+(iOS 16.4+), then enable notifications inside the installed app. Use the test push in
+Settings to verify. ntfy works without any of this.
+
+## A webhook returns 404 or 429
+
+`404` is the generic answer for a wrong or missing token — send it in the `X-Dozy-Token`
+header, not in the URL. `429` means the rate limit (10 requests per minute per source
+address) is active; wait a minute.
+
+## An update verdict says "Untested"
+
+Nothing went wrong, but nothing proved the service works either: no healthy healthcheck and
+no successful probe over the whole watch window. Add a Docker healthcheck or a per-service
+`probe` URL to get real verdicts.
+
+## How do I roll back?
+
+From the update's page, or `dozy rollback <id>`. The previous image is preserved; for a tag
+bump the previous tag is restored. Automatic rollback only covers stateless services that
+break before the first checkpoint — stateful services are yours to roll back deliberately,
+with your backup.
+
+## Does Dozy need AI?
+
+No. `backend = "none"` is the default and everything except risk summaries works. The
+summarizer can only hold updates back, never authorize them. See
+[Configuration](/configuration#summarizer-optional).
+
+## Where is state stored?
+
+In `data_dir` (`~/.local/share/dozy` by default): the update history, verdicts, push
+subscriptions, and VAPID keys. Settings changed in the web app land in `overrides.toml`
+next to `dozy.toml`; summarizer settings in `brain.toml`.
+
+## How do I uninstall?
+
+`dozy uninstall service` removes the systemd unit Dozy wrote. Then delete the binary
+(`~/.local/bin/dozy` by default), `~/.config/dozy/`, and the data directory if you want the
+history gone too.

@@ -26,6 +26,7 @@
     auto_rollback: 'no',
     digest_at: '',
     language: 'en',
+    self_update_check: 'no',
   });
   let brain = $state({ backend: 'none', base_url: '', model: '', key: '' });
   let savingUpdates = $state(false);
@@ -152,6 +153,7 @@
         updates.auto_rollback = json.updates.auto_rollback;
         updates.digest_at = json.updates.digest_at;
         updates.language = json.updates.language ?? 'en';
+        updates.self_update_check = json.updates.self_update_check ?? 'no';
         brain.backend = json.brain.backend;
         brain.base_url = json.brain.base_url;
         brain.model = json.brain.model;
@@ -179,9 +181,14 @@
     setTitle(t('app.nav.settings'));
   });
 
-  // Leaving without saving drops the previewed language.
+  // The language select previews live via setLocale; only a successful save
+  // makes that preview the server's language.
+  let languageSaved = false;
+
   onDestroy(() => {
-    if (!app.saved && app.shell.language) setLocale(app.shell.language);
+    // Leaving without saving the previewed language (including via another
+    // form's SavedView, which also sets app.saved) restores the server's.
+    if (!languageSaved && app.shell.language) setLocale(app.shell.language);
   });
 
   async function saveUpdates(event) {
@@ -197,7 +204,9 @@
         min_age: updates.min_age,
         auto_rollback: updates.auto_rollback,
         language: updates.language,
+        self_update_check: updates.self_update_check,
       });
+      languageSaved = true;
       setSaved(result?.note ?? '', '/settings');
     } catch (e) {
       updatesError = e instanceof Error ? e.message : String(e);
@@ -223,6 +232,38 @@
       brainError = e instanceof Error ? e.message : String(e);
     } finally {
       savingBrain = false;
+    }
+  }
+
+  let checkingSelf = $state(false);
+  let updatingSelf = $state(false);
+  let selfError = $state('');
+
+  async function checkSelf() {
+    if (checkingSelf) return;
+    checkingSelf = true;
+    selfError = '';
+    try {
+      await apiPost('/api/settings/self-update/check');
+      await load();
+    } catch (e) {
+      selfError = e instanceof Error ? e.message : String(e);
+    } finally {
+      checkingSelf = false;
+    }
+  }
+
+  async function updateSelf() {
+    if (updatingSelf) return;
+    updatingSelf = true;
+    selfError = '';
+    try {
+      const result = await apiPost('/api/settings/self-update/apply');
+      setSaved(result?.note ?? '', '/settings');
+    } catch (e) {
+      selfError = e instanceof Error ? e.message : String(e);
+    } finally {
+      updatingSelf = false;
     }
   }
 
@@ -301,6 +342,14 @@
             <option value="fr">{t('settings.language.fr')}</option>
           </select>
           <span class="note">{t('settings.language.note')}</span>
+        </div>
+        <div class="f">
+          <label for="self_update_check">{t('settings.selfUpdate.check')}</label>
+          <select id="self_update_check" name="self_update_check" bind:value={updates.self_update_check}>
+            <option value="yes">{t('settings.selfUpdate.checkYes')}</option>
+            <option value="no">{t('settings.selfUpdate.checkNo')}</option>
+          </select>
+          <span class="note">{t('settings.selfUpdate.checkNote')}</span>
         </div>
         {#if updatesError}
           <p class="alert" role="alert">{updatesError}</p>
@@ -467,6 +516,46 @@
         </p>
       </section>
     {/if}
+
+    <section class="card">
+      <header>
+        <h2>{t('settings.selfUpdate.title')}</h2>
+        <span>{data.self_update?.current ?? ''}</span>
+      </header>
+      <dl class="kv">
+        <div><dt>{t('settings.selfUpdate.current')}</dt><dd>{data.self_update?.current ?? ''}</dd></div>
+        <div>
+          <dt>{t('settings.selfUpdate.available')}</dt>
+          <dd>
+            {#if data.self_update?.available}
+              {data.self_update.available}
+              <a href={`https://github.com/samuelloranger/dozy/releases/tag/${data.self_update.available}`} target="_blank" rel="noreferrer">
+                {t('app.selfUpdate.notes')}
+              </a>
+            {:else}
+              {t('settings.selfUpdate.upToDate')}
+            {/if}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('settings.selfUpdate.lastCheck')}</dt>
+          <dd>{data.self_update?.checked_at ? when(data.self_update.checked_at) : t('settings.selfUpdate.never')}</dd>
+        </div>
+      </dl>
+      <div class="btns more">
+        <button class="btn" type="button" onclick={checkSelf} disabled={checkingSelf}>
+          {#if checkingSelf}{t('settings.selfUpdate.checking')}{:else}{t('settings.selfUpdate.checkNow')}{/if}
+        </button>
+        {#if data.self_update?.available}
+          <button class="btn primary" type="button" onclick={updateSelf} disabled={updatingSelf}>
+            {#if updatingSelf}{t('settings.selfUpdate.updating')}{:else}{t('settings.selfUpdate.update', { latest: data.self_update.available })}{/if}
+          </button>
+        {/if}
+      </div>
+      {#if selfError}
+        <p class="alert" role="alert">{selfError}</p>
+      {/if}
+    </section>
 
     <section class="card">
       <header>
