@@ -4,6 +4,7 @@
   import { when, word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
+  import DecisionTable from '../lib/DecisionTable.svelte';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Link from '../lib/Link.svelte';
   import Loading from '../lib/Loading.svelte';
@@ -108,7 +109,7 @@
     <p class="lede" role="status">{t('update.busy')}</p>
   {:else if can('backup') || can('apply') || can('hold') || can('release') || can('rollback')}
     <div class="btns actions">
-      {#if data.status === 'pending'}
+      {#if data.status === 'pending' || data.status === 'held'}
         {#if can('backup')}
           <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('backup')}>
             {#if acting === 'backup'}{t('update.backup_running')}{:else}{t('update.backup_then_apply')}{/if}
@@ -118,7 +119,7 @@
             {#if acting === 'apply'}{t('update.apply_running')}{:else}{t('update.apply_version')}{/if}
           </button>
         {/if}
-        {#if can('hold')}
+        {#if data.status === 'pending' && can('hold')}
           <button class="btn" type="button" disabled={acting !== null} onclick={() => run('hold')}>
             {#if acting === 'hold'}{t('update.hold_running')}{:else}{t('update.hold')}{/if}
           </button>
@@ -252,6 +253,15 @@
         </table>
       </section>
     {/if}
+
+    <section class="card">
+      <header><h2>{t('update.decisions_heading')}</h2><span>{t('update.decisions_note')}</span></header>
+      {#if data.decisions?.length}
+        <DecisionTable decisions={data.decisions} showService={false} />
+      {:else}
+        <p class="note">{t('update.decisions_empty')}</p>
+      {/if}
+    </section>
 
     {#if data.log_excerpt}
       <section class="card">

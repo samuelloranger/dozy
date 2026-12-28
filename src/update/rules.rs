@@ -44,7 +44,7 @@ fn newest_within(prefix: &Path, max_age: Duration) -> bool {
     })
 }
 
-pub(super) fn candidate<'a>(app: &App, c: &Container, u: &'a Update) -> Candidate<'a> {
+pub(crate) fn candidate<'a>(app: &App, c: &Container, u: &'a Update) -> Candidate<'a> {
     let key = c.key();
     Candidate {
         floor: lane(app, c),

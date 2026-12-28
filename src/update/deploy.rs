@@ -1,9 +1,10 @@
 //! Deploy webhooks: pull the declared services, start them, keep the outcome.
 
 use super::compose::{hold_name, release_hold};
-use super::{containers, lock, stopping};
+use super::{containers, journal, lock, stopping};
 use crate::docker::{self, Container, Project};
 use crate::i18n::{fill, s};
+use crate::store::{Actor, NewDecision, action};
 use crate::{App, now};
 use anyhow::{Result, anyhow, bail};
 use std::collections::BTreeMap;
@@ -22,7 +23,7 @@ fn settled(c: &Container) -> bool {
 }
 
 /// A webhook: pull the declared services of one project, start them, and keep the outcome.
-pub async fn deploy(app: &App, name: &str) -> Result<String> {
+pub async fn deploy(app: &App, name: &str, actor: Actor) -> Result<String> {
     let row = app.store.deploy_started(name, now())?;
     let outcome = deploy_inner(app, name).await;
     match &outcome {
@@ -30,6 +31,11 @@ pub async fn deploy(app: &App, name: &str) -> Result<String> {
         Ok(_) => app.store.deploy_finished(row, "ok", "", now())?,
         Err(e) => app.store.deploy_finished(row, "failed", &format!("{e:#}"), now())?,
     }
+    let reason = match &outcome {
+        Ok(state) => state.clone(),
+        Err(e) => format!("failed: {e:#}"),
+    };
+    journal(app, NewDecision::new(action::DEPLOY, actor).service(name).reason(reason));
     outcome
 }
 

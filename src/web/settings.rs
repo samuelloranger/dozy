@@ -1,6 +1,6 @@
 //! The global settings and the summarizer, plus what saving them involves.
 
-use super::security::refused;
+use super::security::{actor, refused};
 use super::shell::{Failure, Reply, error, reply};
 use crate::config::{self, Backend, Brain};
 use crate::i18n::s;
@@ -47,8 +47,21 @@ fn stored_overlay(app: &App, key: &str) -> anyhow::Result<toml::Table> {
 /// Validates a settings-page change against the whole configuration, then
 /// persists it as the database overlay. Saving restarts Dozy (see `saved`),
 /// so every field here is restart-required by construction.
-pub(super) fn save_config_change(app: &App, change: toml::Table) -> Result<(), String> {
-    store_overlay(app, &checked_overlay(app, change)?)
+pub(super) fn save_config_change(app: &App, change: toml::Table, actor: crate::store::Actor) -> Result<(), String> {
+    // Field names only in the audit trail: values can be secrets.
+    let fields: Vec<String> = change.keys().cloned().collect();
+    store_overlay(app, &checked_overlay(app, change)?)?;
+    journal_settings(app, actor, &fields);
+    Ok(())
+}
+
+/// One settings-change audit entry. Best-effort, like every journal write.
+pub(super) fn journal_settings(app: &App, actor: crate::store::Actor, fields: &[String]) {
+    let entry = crate::store::NewDecision::new(crate::store::action::SETTINGS_CHANGE, actor)
+        .reason(fields.join(", "));
+    if let Err(e) = app.store.record_decision(&entry) {
+        eprintln!("decisions audit: {e:#}");
+    }
 }
 
 fn store_overlay(app: &App, overlay: &toml::Table) -> Result<(), String> {
@@ -179,7 +192,7 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
         pairs.push(("self_update_check", toml::Value::from(field(&form, "self_update_check") == "yes")));
     }
     let change = table(pairs);
-    match save_config_change(&app, change) {
+    match save_config_change(&app, change, actor(&app, &headers)) {
         Ok(()) => saved(&app, ""),
         Err(e) => invalid(&e),
     }
@@ -329,6 +342,9 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(url) = disabled_url {
         app.store.set_meta("ntfy_bound_url", &url)?;
     }
+    // Field names only: token fields are named, never valued.
+    let fields: Vec<String> = form.keys().cloned().collect();
+    journal_settings(&app, actor(&app, &headers), &fields);
     Ok(saved(&app, note))
 }
 
@@ -410,6 +426,9 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
         let text = config::overlay_text(&overlay).map_err(|e| format!("{e:#}"))?;
         app.store.set_setting("brain_overlay", &text).map_err(|e| format!("{e:#}"))
     })();
+    if persisted.is_ok() {
+        journal_settings(&app, actor(&app, &headers), &["brain".to_string()]);
+    }
     Ok(match persisted {
         Ok(()) => saved(&app, note),
         Err(e) => invalid(&e),
@@ -479,6 +498,11 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
         Ok(binary) => binary,
         Err(e) => return invalid(&format!("{e:#}")),
     };
+    let entry = crate::store::NewDecision::new(crate::store::action::SELF_UPDATE, actor(&app, &headers))
+        .reason(format!("{} -> {}", crate::version::CURRENT, available.tag));
+    if let Err(e) = app.store.record_decision(&entry) {
+        eprintln!("decisions audit: {e:#}");
+    }
     if std::env::var_os("INVOCATION_ID").is_some() {
         if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config.listen, &available.tag, &app.config.language) {
             // No verifier, no blind restart: put the previous binary back and

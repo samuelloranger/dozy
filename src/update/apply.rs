@@ -2,10 +2,10 @@
 
 use super::compose::{hold_name, landed, remember, switch_update, with_dependents};
 use super::rules::{backup_fresh, lane, stateful};
-use super::{containers, lock, stopping};
+use super::{containers, journal, lock, stopping};
 use crate::docker::{self, Container, Project};
 use crate::policy::Lane;
-use crate::store::Update;
+use crate::store::{Actor, NewDecision, Update, action};
 use crate::{App, notify, now};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -48,15 +48,20 @@ pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<Stri
 }
 
 /// Applies an update that is waiting, then puts it under watch. A refusal is kept on the update.
-pub async fn apply(app: &App, id: i64) -> Result<()> {
-    let result = apply_inner(app, id).await;
+/// The actor is journaled with the guards a human overrode; the auto lane
+/// passes every guard by construction, so its entries override none.
+pub async fn apply(app: &App, id: i64, actor: Actor) -> Result<()> {
+    let result = apply_inner(app, id, &actor).await;
     if let Err(e) = &result {
         app.store.set_error(id, &format!("{e:#}"))?;
+        if let Ok(Some(u)) = app.store.update(id) {
+            journal(app, NewDecision::new(action::APPLY_FAILED, actor).update(id, &u.key).reason(format!("{e:#}")));
+        }
     }
     result
 }
 
-async fn apply_inner(app: &App, id: i64) -> Result<()> {
+async fn apply_inner(app: &App, id: i64, actor: &Actor) -> Result<()> {
     let _lock = lock(&app.config.data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
@@ -91,5 +96,21 @@ async fn apply_inner(app: &App, id: i64) -> Result<()> {
     if u.to_ref.is_some() {
         app.store.clear_new_tag(&u.key)?;
     }
-    app.store.start_watch(id, now())
+    app.store.start_watch(id, now())?;
+    // Guards a human may override; backup freshness and the never lane are
+    // hard stops in preflight/waiting and can never appear here.
+    let guards = match crate::policy::may_apply(&super::rules::candidate(app, c, &u)) {
+        Ok(()) => Vec::new(),
+        Err(reason) => vec![reason.to_string()],
+    };
+    let reason = if actor.kind == "auto" {
+        "auto lane"
+    } else if u.status == "held" {
+        // Applying clears the hold; the journal says so instead of a release round-trip.
+        "applied from hold"
+    } else {
+        "asked by the owner"
+    };
+    journal(app, NewDecision::new(action::APPLY, actor.clone()).update(id, &u.key).reason(reason).guards(guards));
+    Ok(())
 }

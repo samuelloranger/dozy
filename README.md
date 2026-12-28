@@ -38,6 +38,9 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
   verdict backed by health checks or probes. The default final checkpoint is 23 hours after apply.
 - **Keeps recovery close.** Preserves the previous image for rollback. Stateful services require a
   recent dump before an update can apply.
+- **Records every decision.** Applies, holds, rollbacks, deploys and settings changes are
+  journaled with who decided, when, why, and which guards were overridden — on each update's
+  page and in the Decisions tab. Entries are kept for a year and never carry a secret.
 - **Gives you a web app.** The Svelte interface supports checks, approvals, rollback, service
   settings, compose tag bumps, deployment webhooks, and an installable PWA.
 - **Sends alerts.** Delivers daily digests and update or deploy results through ntfy and Web Push.

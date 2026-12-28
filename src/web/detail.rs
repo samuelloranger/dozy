@@ -1,6 +1,6 @@
 //! One update: what changes, the checkpoints, the proof, and the actions that fit its state.
 
-use super::security::refused;
+use super::security::{actor, refused};
 use super::shell::{Reply, error, reply};
 use crate::config::Backend;
 use crate::i18n::s;
@@ -64,6 +64,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "detected_at": u.detected_at,
         "checkpoints": checkpoints,
         "log_excerpt": u.log_excerpt.as_deref().filter(|l| !l.is_empty()),
+        "decisions": app.store.decisions(Some(u.id), None, None, 50)?.iter().map(super::history::decision).collect::<Vec<_>>(),
     });
     reply(&app, data)
 }
@@ -75,7 +76,7 @@ fn actions(app: &App, u: &Update, previous: bool) -> Vec<&'static str> {
         && !update::backup_fresh(app, &u.key);
     match u.status.as_str() {
         "pending" => vec![if stale { "backup" } else { "apply" }, "hold"],
-        "held" => vec!["release"],
+        "held" => vec![if stale { "backup" } else { "apply" }, "release"],
         "watching" | "failed" | "ok" | "untested" if previous => vec!["rollback"],
         _ => Vec::new(),
     }
@@ -100,10 +101,11 @@ pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i
     if let Some(no) = refused(&headers) {
         return Ok(no);
     }
+    let actor = actor(&app, &headers);
     match action.as_str() {
-        "hold" => update::set_held(&app, id, true)?,
-        "release" => update::set_held(&app, id, false)?,
-        "backup" => update::back_up_and_apply(app, id),
+        "hold" => update::set_held(&app, id, true, actor)?,
+        "release" => update::set_held(&app, id, false, actor)?,
+        "backup" => update::back_up_and_apply(app, id, actor),
         // Slow: the page shows the progress instead of waiting. What can be refused is checked first.
         "apply" | "rollback" => {
             if action == "apply"
@@ -114,9 +116,9 @@ pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i
             }
             tokio::spawn(async move {
                 let result = if action == "apply" {
-                    update::apply(&app, id).await
+                    update::apply(&app, id, actor).await
                 } else {
-                    update::rollback(&app, id, "asked by the owner").await
+                    update::rollback(&app, id, "asked by the owner", actor).await
                 };
                 if let Err(e) = result {
                     eprintln!("{action} {id}: {e:#}");
