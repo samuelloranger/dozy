@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { apiGet, apiPost, app, setSaved, setTitle } from '../lib/state.svelte.js';
   import * as pushClient from '../lib/push.js';
   import { when, word } from '../lib/format.js';
@@ -176,6 +177,11 @@
 
   $effect(() => {
     setTitle(t('app.nav.settings'));
+  });
+
+  // Leaving without saving drops the previewed language.
+  onDestroy(() => {
+    if (!app.saved && app.shell.language) setLocale(app.shell.language);
   });
 
   async function saveUpdates(event) {

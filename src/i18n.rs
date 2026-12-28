@@ -40,6 +40,7 @@ macro_rules! strings {
         pub static EN: Strings = Strings { $($field: $en,)* };
         pub static FR: Strings = Strings { $($field: $fr,)* };
         /// Every (name, English, French) triple, for the parity test.
+        #[cfg(test)]
         pub fn pairs() -> Vec<(&'static str, &'static str, &'static str)> {
             vec![$((stringify!($field), $en, $fr),)*]
         }

@@ -127,7 +127,6 @@ impl Config {
             service.notes = service.notes.take().filter(|v| !v.is_empty());
         }
         config.language = normalize_language(&config.language);
-        crate::i18n::set_language(&config.language);
         duration(&config.min_age)?;
         for service in config.services.values() {
             if let Some(age) = &service.min_age {

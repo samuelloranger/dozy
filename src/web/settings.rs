@@ -70,14 +70,18 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(no) = refused(&headers) {
         return no;
     }
-    let change = table(vec![
+    let mut change = table(vec![
         ("update_at", toml::Value::from(field(&form, "update_at"))),
         ("digest_at", toml::Value::from(field(&form, "digest_at"))),
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
-        ("language", toml::Value::from(config::normalize_language(field(&form, "language")))),
     ]);
+    // A page that does not send it (a tab left open across an upgrade) keeps the current one.
+    let language = field(&form, "language");
+    if !language.is_empty() {
+        change.insert("language".into(), config::normalize_language(language).into());
+    }
     match config::save_overrides(&app.config_path, change) {
         Ok(()) => saved(&app, ""),
         Err(e) => invalid(&format!("{e:#}")),

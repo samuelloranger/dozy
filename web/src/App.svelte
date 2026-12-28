@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { app, startStream } from './lib/state.svelte.js';
   import { when } from './lib/format.js';
   import { setLocale, t } from './lib/i18n.svelte.js';
@@ -35,8 +35,11 @@
   const mobileLabel = $derived(app.connected ? t('app.live') : app.everConnected ? t('app.offline') : t('app.connecting'));
   const offline = $derived(!app.connected && app.everConnected);
 
+  // Apply the server's language only when it changes, so that a preview in Settings survives
+  // the live refreshes. setLocale reads the locale, hence untrack.
+  const serverLanguage = $derived(app.shell.language);
   $effect(() => {
-    if (app.shell.language) setLocale(app.shell.language);
+    if (serverLanguage) untrack(() => setLocale(serverLanguage));
   });
 
   onMount(() => startStream());

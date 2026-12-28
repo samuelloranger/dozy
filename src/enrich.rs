@@ -16,7 +16,7 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     u.attempts += 1;
     if let Some(version) = notes::rebuild(u.from_version.as_deref(), u.to_version.as_deref()) {
         u.notes_kind = Some("rebuild".into());
-        u.summary = Some(fill(s().rebuild_summary, &[("version", version)]));
+        u.summary = Some(fill(s().rebuild_summary, &[("version", version.to_string())]));
         u.risk = Some("none".into());
         u.brain_error = None;
         return app.store.save_enrichment(u, true);
