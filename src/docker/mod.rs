@@ -61,6 +61,10 @@ async fn stdout(args: &[&str]) -> Result<String> {
 
 /// Every compose container whose project lives under `stacks_dir`.
 pub async fn containers(stacks_dir: &Path) -> Result<Vec<Container>> {
+    // Not set yet: every path "starts with" the empty one, so ask for nothing.
+    if stacks_dir.as_os_str().is_empty() {
+        return Ok(Vec::new());
+    }
     // A container can be removed between the listing and the inspection: list again.
     let mut attempt = 0;
     loop {
@@ -171,5 +175,13 @@ mod tests {
         assert_eq!(found.version.as_deref(), Some("1.2.3"));
         assert!(parse(&inspect("/tmp/qa"), Path::new("/srv/stacks")).is_none());
         assert!(parse(&inspect("/srv/stacks-old/site"), Path::new("/srv/stacks")).is_none());
+    }
+}
+
+#[cfg(test)]
+mod stacks_tests {
+    #[tokio::test]
+    async fn an_unset_stacks_dir_watches_nothing() {
+        assert!(super::containers(std::path::Path::new("")).await.unwrap().is_empty());
     }
 }

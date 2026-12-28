@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   restarts INTEGER, health TEXT, PRIMARY KEY (update_id, position));
 CREATE TABLE IF NOT EXISTS samples (key TEXT NOT NULL, at INTEGER NOT NULL, memory INTEGER NOT NULL, cpu REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS deploys (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL, finished_at INTEGER, outcome TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS sources (
@@ -84,6 +85,22 @@ impl Store {
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.db().execute("INSERT INTO meta VALUES (?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", params![key, value])?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Settings-page configuration, stored as TOML overlays. Secret values are
+    /// never stored here: overlays only name a private token file or an
+    /// environment source, and webhook entries only carry a token digest.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.db().query_row("SELECT v FROM settings WHERE k=?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO settings VALUES (?1,?2,?3) ON CONFLICT(k) DO UPDATE SET v=?2, updated_at=?3",
+            params![key, value, crate::now()],
+        )?;
         self.changed();
         Ok(())
     }

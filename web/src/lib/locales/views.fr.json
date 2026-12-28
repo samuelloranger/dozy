@@ -163,7 +163,7 @@
   "service.newer_major_alert": "Version majeure : lis les notes avant. Une base de données ne change pas de version majeure en changeant seulement le tag.",
   "service.view_update": "Voir la mise à jour",
   "service.settings_heading": "Réglages de ce service",
-  "service.settings_note": "Enregistrés dans overrides.toml",
+  "service.settings_note": "Enregistrés dans la base de données",
   "service.lane_label": "Quand une image arrive",
   "service.probe_label": "Sonde HTTP",
   "service.probe_hint": "Adresse qui doit répondre pendant la surveillance. Vide : aucune.",
@@ -194,5 +194,10 @@
   "services.sort_name": "Nom",
   "services.sort_lane": "Voie",
   "services.sort_newer": "Nouvelle version d’abord",
-  "settings.nav.aria": "Sections des réglages"
+  "settings.nav.aria": "Sections des réglages",
+  "service.ignore_label": "Ignorer ce service",
+  "service.ignore_yes": "Oui, l’exclure",
+  "service.ignore_no": "Non",
+  "service.backup_label": "Préfixe des dumps de sauvegarde",
+  "service.backup_hint": "Sous le dossier des sauvegardes. Le déclarer rend le service stateful. Vide : stateless."
 }

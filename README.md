@@ -48,10 +48,6 @@ Linux only (Dozy drives the host's Docker CLI), amd64 or arm64:
 
 ```sh
 curl -fsSL https://samlo.cloud/dozy/install.sh | sh
-mkdir -p ~/.config/dozy
-curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/dozy.toml -o ~/.config/dozy/dozy.toml
-curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/brain.toml -o ~/.config/dozy/brain.toml
-# edit ~/.config/dozy/dozy.toml, set stacks_dir, then:
 dozy install service
 ```
 
@@ -59,10 +55,12 @@ dozy install service
 installs to `~/.local/bin` (`DOZY_INSTALL_DIR` to change, `DOZY_VERSION=v0.2.0` to pin).
 `dozy install service` writes the systemd user unit itself (backing up a unit it did not
 write), enables and restarts it, and health-checks `/healthz`; `dozy uninstall service`
-removes only a unit Dozy wrote. Edit `~/.config/dozy/dozy.toml` and set `stacks_dir` to the
-directory containing the Compose projects Dozy should watch. Dozy reads `dozy.toml` and
-`brain.toml` from `~/.config/dozy/` by default; set `DOZY_CONFIG` or pass
-`--config /path/to/dozy.toml` to use another location.
+removes only a unit Dozy wrote. Then open the web app and set the stacks directory in
+Settings: almost everything is configured there and stored in Dozy's database, no
+configuration file required. Only bootstrap (listen address, data directory, proxy
+auth, backup command) stays in `dozy.toml`/`brain.toml` under `~/.config/dozy/` by
+default; set `DOZY_CONFIG` or pass `--config /path/to/dozy.toml` to use another
+location. Existing file configuration is imported into the database on first boot.
 
 ### Updating Dozy itself
 
@@ -125,8 +123,8 @@ backup = "jellyfin_"
 ```
 
 The complete examples are in [`examples/dozy.toml`](examples/dozy.toml) and
-[`examples/brain.toml`](examples/brain.toml). Settings changed in the web app are stored in
-`overrides.toml`; summarizer settings are stored in `brain.toml`. The interface, the notifications and digest, the API errors and the
+[`examples/brain.toml`](examples/brain.toml). Settings changed in the web app are stored
+in Dozy's database; existing file values are imported there on first boot. The interface, the notifications and digest, the API errors and the
 summarizer share one `language` setting: `"en"` by default, `"fr"` for French, changeable in
 Settings or in `dozy.toml`.
 
@@ -149,7 +147,7 @@ rather than in the TOML file.
 
 ## Summarizer
 
-Set `backend` in `brain.toml`:
+Set `backend` in Settings (or in `brain.toml` before first import):
 
 | Backend | Setup |
 | --- | --- |

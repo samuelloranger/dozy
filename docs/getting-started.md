@@ -11,10 +11,6 @@ Linux only (Dozy drives the host's Docker CLI), amd64 or arm64.
 
 ```sh
 curl -fsSL https://samlo.cloud/dozy/install.sh | sh
-mkdir -p ~/.config/dozy
-curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/dozy.toml -o ~/.config/dozy/dozy.toml
-curl -fsSL https://raw.githubusercontent.com/samuelloranger/dozy/main/examples/brain.toml -o ~/.config/dozy/brain.toml
-# edit ~/.config/dozy/dozy.toml, set stacks_dir, then:
 dozy install service
 ```
 
@@ -24,8 +20,10 @@ installs to `~/.local/bin` (`DOZY_INSTALL_DIR` to change, `DOZY_VERSION=v0.2.0` 
 write), enables and restarts it, and health-checks `/healthz`. `dozy uninstall service`
 removes only a unit Dozy wrote.
 
-Then edit `~/.config/dozy/dozy.toml` and set `stacks_dir` to the directory containing the
-Compose projects Dozy should watch. See [Configuration](/configuration).
+Then open the web app, go to Settings, and set the stacks directory to the folder
+containing the Compose projects Dozy should watch. Everything else — update time,
+lanes, notifications, summarizer — is configured there too; no configuration file is
+required. See [Configuration](/configuration) for the bootstrap-only exceptions.
 
 ## Build from source
 

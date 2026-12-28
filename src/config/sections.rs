@@ -19,7 +19,9 @@ pub struct Webhook {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ntfy {
+    #[serde(default)]
     pub url: String,
+    #[serde(default)]
     pub topic: String,
     #[serde(flatten)]
     pub token: Secret,
@@ -38,11 +40,21 @@ pub struct Secret {
 }
 
 impl Secret {
+    /// A source outside the Settings page (environment, env file or command)
+    /// wins over a token rotated in the UI; the page shows a badge instead.
+    pub fn managed_externally(&self) -> bool {
+        self.token_env.is_some() || self.env_file.is_some() || self.token_command.is_some()
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.managed_externally() || self.token_file.is_some()
+    }
+
     pub fn read(&self) -> Result<Option<String>> {
         let value = if let Some(name) = &self.token_env {
             Some(std::env::var(name).with_context(|| format!("environment variable {name}"))?)
         } else if let Some(path) = &self.token_file {
-            Some(std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)
+            Some(super::secrets::read_secret_file(path)?)
         } else if let (Some(path), Some(key)) = (&self.env_file, &self.env_key) {
             let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
             Some(env_value(&text, key).ok_or_else(|| anyhow!("{key} not found in {}", path.display()))?)

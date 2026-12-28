@@ -20,7 +20,7 @@ fn api_key(brain: &Brain) -> Result<Option<String>> {
     let key = if let Some(name) = &brain.api_key_env {
         std::env::var(name).ok()
     } else if let Some(path) = &brain.api_key_file {
-        Some(std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)
+        Some(crate::config::secrets::read_secret_file(path)?)
     } else {
         None
     };

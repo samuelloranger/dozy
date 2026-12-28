@@ -39,6 +39,9 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
     if stopping(app) {
         bail!("shutting down");
     }
+    if app.config.stacks_dir.as_os_str().is_empty() {
+        bail!("the stacks directory is not set");
+    }
     let before = containers(app).await?;
     let project = before
         .values()
