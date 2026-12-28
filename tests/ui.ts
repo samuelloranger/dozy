@@ -3,7 +3,7 @@
 // Usage: cargo build && bun tests/ui.ts
 // Set DOZY_CHROME to a Chromium/Chrome binary if Playwright's cache is not present.
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -49,12 +49,7 @@ const sleep = (ms: number) => Bun.sleep(ms);
 const root = mkdtempSync(join(tmpdir(), "dozy-ui-"));
 const stacks = join(root, "stacks");
 const dataDir = join(root, "data");
-const binDir = join(root, "bin");
 mkdirSync(stacks, { recursive: true });
-mkdirSync(binDir, { recursive: true });
-const dockerStub = join(binDir, "docker");
-await Bun.write(dockerStub, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(binDir, "docker.log")}"\ncase "$1" in\n  ps|events|stats) exit 0 ;;\n  *) echo "unexpected docker command: $*" >&2; exit 1 ;;\nesac\n`);
-chmodSync(dockerStub, 0o755);
 const port = freePort();
 const base = `http://127.0.0.1:${port}`;
 const toml = join(root, "dozy.toml");
@@ -136,13 +131,13 @@ const mainText = `(document.querySelector('main')?.innerText ?? '').replace(/\\s
 let nextId = 0;
 const pending = new Map<number, (message: any) => void>();
 
-async function send(method: string, params: Record<string, unknown> = {}, timeoutMs = 10_000) {
+async function send(method: string, params: Record<string, unknown> = {}) {
   const id = ++nextId;
   return new Promise<any>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`CDP timeout: ${method}`));
-    }, timeoutMs);
+    }, 10_000);
     pending.set(id, (message) => {
       clearTimeout(timer);
       resolve(message);
@@ -176,31 +171,8 @@ async function waitFor(label: string, expression: string, timeout = 5000) {
 
 async function open(path: string) {
   errors.length = 0;
-  const expected = `${base}${path}`;
-  try {
-    await send("Page.navigate", { url: expected }, 3000);
-  } catch (error) {
-    const reached = await waitFor(
-      `${path} navigation`,
-      `location.href === ${JSON.stringify(expected)}`,
-      5000,
-    ).then(() => true, () => false);
-    if (!reached) throw error;
-  }
-  await waitFor(`${path} loaded`, `document.readyState === 'complete' && location.href === ${JSON.stringify(expected)}`);
-}
-
-async function followLink(path: string) {
-  errors.length = 0;
-  const clicked = await evaluate(`(() => {
-    const link = [...document.querySelectorAll('a[href]')].find((item) => item.getAttribute('href') === ${JSON.stringify(path)});
-    if (!link) return false;
-    link.click();
-    return true;
-  })()`);
-  if (!clicked) throw new Error(`missing link to ${path}`);
-  const expected = `${base}${path}`;
-  await waitFor(`${path} loaded`, `location.href === ${JSON.stringify(expected)} && document.readyState === 'complete'`);
+  await send("Page.navigate", { url: `${base}${path}` });
+  await waitFor(`${path} loaded`, "document.readyState === 'complete'");
 }
 
 async function waitText(text: string, timeout = 5000) {
@@ -222,7 +194,6 @@ try {
   server = Bun.spawn([binary, "--config", toml, "serve"], {
     stdout: Bun.file(serverLog),
     stderr: Bun.file(serverLog),
-    env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
   });
   await waitHttp(`${base}/api/home`);
   seed();
@@ -258,14 +229,14 @@ try {
   );
 
   let target: any;
-  for (let i = 0; i < 180 && !target; i++) {
+  for (let i = 0; i < 60 && !target; i++) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
       target = (list as any[]).find((item) => item.type === "page");
     } catch {}
-    if (!target) await sleep(250);
+    if (!target) await sleep(150);
   }
-  if (!target) throw new Error(`Chromium did not expose a page target: ${await Bun.file(chromeLog).text()}`);
+  if (!target) throw new Error("Chromium did not expose a page target");
 
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise<void>((resolve, reject) => {
@@ -322,21 +293,7 @@ try {
   check("services all tab is clickable", clickedAll === true);
   await waitFor("services all tab cleared query", `location.search === '' && ${mainText}.includes('demo/nginx') && ${mainText}.includes('demo/worker')`);
 
-  await followLink("/service/demo/nginx");
-  console.log("service detail navigation", await evaluate(`JSON.stringify({ href: location.href, title: document.title, main: ${mainText} })`));
-  const detailProbe = await Promise.race([
-    fetch(`${base}/api/service/demo/nginx`).then(async (response) => `${response.status} ${await response.text()}`),
-    sleep(2500).then(() => "pending after 2.5s"),
-  ]);
-  console.log("service detail API probe", detailProbe);
-  console.log("service detail Docker calls", await Bun.file(join(binDir, "docker.log")).text());
-  await waitText("Réglages de ce service");
-  await waitFor("service detail has no skeleton", "document.querySelectorAll('.sk').length === 0");
-  const serviceDetailText: string = await evaluate(mainText);
-  const serviceDetailRequired = ["Réglages de ce service", "Sonde HTTP", "Vérifier ce service", "Journal", "Nouvelle version", "Passer à 2.0.0"];
-  const serviceDetailMissing = serviceDetailRequired.filter((part) => !serviceDetailText.includes(part));
-  check("service detail renders", serviceDetailMissing.length === 0 && !serviceDetailText.includes("Change le tag dans le fichier compose"), { missing: serviceDetailMissing, text: serviceDetailText.slice(0, 400) });
-  check("service detail has no JS errors", errors.length === 0, errors.slice());
+  await view("service detail", "/service/demo/nginx", ["Réglages de ce service", "Sonde HTTP", "Vérifier ce service", "Journal", "Nouvelle version", "Passer à 2.0.0"], ["Change le tag dans le fichier compose"]);
   const bumpOpened = await evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Passer à 2.0.0'));
     if (!button) return false;

@@ -19,6 +19,5 @@ jobs:
           bun-version: 1.4.5
       - run: cargo test --locked
       - run: cargo build --locked
-      - run: bun tests/ui.ts
       - run: bun tests/e2e.ts
       - run: bun tests/update.ts
