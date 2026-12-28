@@ -324,7 +324,11 @@ try {
 
   await followLink("/service/demo/nginx");
   console.log("service detail navigation", await evaluate(`JSON.stringify({ href: location.href, title: document.title, main: ${mainText} })`));
-  await sleep(1000);
+  const detailProbe = await Promise.race([
+    fetch(`${base}/api/service/demo/nginx`).then(async (response) => `${response.status} ${await response.text()}`),
+    sleep(2500).then(() => "pending after 2.5s"),
+  ]);
+  console.log("service detail API probe", detailProbe);
   console.log("service detail Docker calls", await Bun.file(join(binDir, "docker.log")).text());
   await waitText("Réglages de ce service");
   await waitFor("service detail has no skeleton", "document.querySelectorAll('.sk').length === 0");
