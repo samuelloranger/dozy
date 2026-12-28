@@ -128,7 +128,7 @@ pub(super) async fn save_service(
     })
 }
 
-fn lane_code(lane: Lane) -> &'static str {
+pub(super) fn lane_code(lane: Lane) -> &'static str {
     match lane {
         Lane::Auto => "auto",
         Lane::Ask => "ask",

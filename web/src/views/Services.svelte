@@ -3,15 +3,20 @@
   import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
   import { when, word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
+  import { filterSortServices } from '../lib/search.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Link from '../lib/Link.svelte';
   import Loading from '../lib/Loading.svelte';
 
   const tabs = ['all', 'blind', 'newer'];
+  const lanes = ['all', 'auto', 'ask', 'never'];
+  const sorts = ['name', 'lane', 'newer'];
   const params = new URLSearchParams(location.search);
   const initialTab = tabs.includes(params.get('tab')) ? params.get('tab') : 'all';
 
   let tab = $state(initialTab);
+  let lane = $state(lanes.includes(params.get('lane')) ? params.get('lane') : 'all');
+  let sort = $state(sorts.includes(params.get('sort')) ? params.get('sort') : 'name');
   let q = $state(params.get('q') ?? '');
   let data = $state(null);
   let error = $state('');
@@ -43,7 +48,12 @@
   });
 
   function syncQuery() {
-    replaceQuery({ tab: tab === 'all' ? null : tab, q: q.trim() });
+    replaceQuery({
+      tab: tab === 'all' ? null : tab,
+      lane: lane === 'all' ? null : lane,
+      sort: sort === 'name' ? null : sort,
+      q: q.trim(),
+    });
   }
 
   function setTab(next) {
@@ -59,15 +69,22 @@
   const services = $derived(data?.services ?? []);
   const blindCount = $derived(services.filter((s) => s.blind).length);
   const newerCount = $derived(services.filter((s) => s.newer).length);
+  const laneCount = (value) => services.filter((s) => s.lane === value).length;
+  const laneLabel = (value) =>
+    value === 'auto' || value === 'ask' || value === 'never' ? t(`settings.lane.${value}`) : value;
 
   const shown = $derived.by(() => {
     const needle = q.trim().toLowerCase();
-    return services.filter(
+    const filtered = services.filter(
       (s) =>
         (tab !== 'blind' || s.blind) &&
         (tab !== 'newer' || s.newer) &&
-        (needle === '' || s.key.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle)),
+        (needle === '' ||
+          s.key.toLowerCase().includes(needle) ||
+          s.name.toLowerCase().includes(needle) ||
+          (s.image_ref ?? '').toLowerCase().includes(needle)),
     );
+    return filterSortServices(filtered, { lane, sort });
   });
 </script>
 
@@ -93,6 +110,38 @@
     <button class="btn" type="submit">{t('services.search_button')}</button>
   </form>
 
+  <div class="list-controls">
+    <label>
+      {t('services.lane_filter_label')}
+      <select
+        value={lane}
+        onchange={(event) => {
+          lane = event.currentTarget.value;
+          syncQuery();
+        }}
+      >
+        <option value="all">{t('services.lane_all', { count: services.length })}</option>
+        {#each ['auto', 'ask', 'never'] as value (value)}
+          <option {value}>{t('services.lane_option', { lane: laneLabel(value), count: laneCount(value) })}</option>
+        {/each}
+      </select>
+    </label>
+    <label>
+      {t('services.sort_label')}
+      <select
+        value={sort}
+        onchange={(event) => {
+          sort = event.currentTarget.value;
+          syncQuery();
+        }}
+      >
+        <option value="name">{t('services.sort_name')}</option>
+        <option value="lane">{t('services.sort_lane')}</option>
+        <option value="newer">{t('services.sort_newer')}</option>
+      </select>
+    </label>
+  </div>
+
   <nav class="tabs" aria-label={t('services.filters_label')}>
     <button type="button" aria-current={tab === 'all' ? 'page' : undefined} onclick={() => setTab('all')}>
       {t('services.tab_all', { count: services.length })}
@@ -113,7 +162,7 @@
   {:else}
     <table>
       <thead>
-        <tr><th>{t('services.col_service')}</th><th>{t('services.col_state')}</th><th>{t('services.col_proof')}</th><th>{t('services.col_notes')}</th></tr>
+        <tr><th>{t('services.col_service')}</th><th>{t('services.col_lane')}</th><th>{t('services.col_state')}</th><th>{t('services.col_proof')}</th><th>{t('services.col_notes')}</th></tr>
       </thead>
       <tbody>
         {#each shown as s (s.key)}
@@ -125,6 +174,7 @@
                 <span class="pill warn">{t('services.newer_available', { version: s.newer })}</span>
               {/if}
             </td>
+            <td data-l={t('services.col_lane')}><span class="pill">{laneLabel(s.lane)}</span></td>
             <td><span class="pill">{word(s.state)}</span></td>
             <td data-l={t('services.proof_label')}>
               {#if s.proof === 'probe'}

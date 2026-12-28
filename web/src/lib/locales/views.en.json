@@ -181,5 +181,18 @@
   "restart.heading": "Restart {name}?",
   "restart.lede": "The service will be down for a few seconds. If it carries other containers' networking, they restart too.",
   "restart.restarting": "Restarting…",
-  "restart.cancel": "Cancel"
+  "restart.cancel": "Cancel",
+  "home.all_clear_title": "All clear",
+  "home.all_clear_body": "Nothing needs a decision. Dozy keeps watch and will speak up if that changes.",
+  "home.all_clear_blind": "{count} blind spot(s) still limit what Dozy can judge.",
+  "home.all_clear_details": "Show the details anyway",
+  "services.col_lane": "Lane",
+  "services.lane_filter_label": "Filter by lane",
+  "services.lane_all": "All lanes ({count})",
+  "services.lane_option": "{lane} ({count})",
+  "services.sort_label": "Sort services",
+  "services.sort_name": "Name",
+  "services.sort_lane": "Lane",
+  "services.sort_newer": "New version first",
+  "settings.nav.aria": "Settings sections"
 }

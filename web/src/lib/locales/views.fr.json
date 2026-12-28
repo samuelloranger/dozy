@@ -181,5 +181,18 @@
   "restart.heading": "Redémarrer {name} ?",
   "restart.lede": "Le service sera coupé quelques secondes. S’il porte le réseau d’autres conteneurs, ils redémarrent aussi.",
   "restart.restarting": "Redémarrage…",
-  "restart.cancel": "Annuler"
+  "restart.cancel": "Annuler",
+  "home.all_clear_title": "Tout est calme",
+  "home.all_clear_body": "Aucune décision à prendre. Dozy continue de veiller et parlera si ça change.",
+  "home.all_clear_blind": "{count} angle(s) mort(s) limitent encore ce que Dozy peut juger.",
+  "home.all_clear_details": "Voir les détails quand même",
+  "services.col_lane": "Voie",
+  "services.lane_filter_label": "Filtrer par voie",
+  "services.lane_all": "Toutes les voies ({count})",
+  "services.lane_option": "{lane} ({count})",
+  "services.sort_label": "Trier les services",
+  "services.sort_name": "Nom",
+  "services.sort_lane": "Voie",
+  "services.sort_newer": "Nouvelle version d’abord",
+  "settings.nav.aria": "Sections des réglages"
 }
