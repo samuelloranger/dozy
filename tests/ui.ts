@@ -185,6 +185,19 @@ async function open(path: string) {
   await waitFor(`${path} loaded`, `document.readyState === 'complete' && location.href === ${JSON.stringify(expected)}`);
 }
 
+async function followLink(path: string) {
+  errors.length = 0;
+  const clicked = await evaluate(`(() => {
+    const link = [...document.querySelectorAll('a[href]')].find((item) => item.getAttribute('href') === ${JSON.stringify(path)});
+    if (!link) return false;
+    link.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error(`missing link to ${path}`);
+  const expected = `${base}${path}`;
+  await waitFor(`${path} loaded`, `location.href === ${JSON.stringify(expected)} && document.readyState === 'complete'`);
+}
+
 async function waitText(text: string, timeout = 5000) {
   await waitFor(`main text ${JSON.stringify(text)}`, `${mainText}.includes(${JSON.stringify(text)})`, timeout);
 }
@@ -303,7 +316,14 @@ try {
   check("services all tab is clickable", clickedAll === true);
   await waitFor("services all tab cleared query", `location.search === '' && ${mainText}.includes('demo/nginx') && ${mainText}.includes('demo/worker')`);
 
-  await view("service detail", "/service/demo/nginx", ["Réglages de ce service", "Sonde HTTP", "Vérifier ce service", "Journal", "Nouvelle version", "Passer à 2.0.0"], ["Change le tag dans le fichier compose"]);
+  await followLink("/service/demo/nginx");
+  await waitText("Réglages de ce service");
+  await waitFor("service detail has no skeleton", "document.querySelectorAll('.sk').length === 0");
+  const serviceDetailText: string = await evaluate(mainText);
+  const serviceDetailRequired = ["Réglages de ce service", "Sonde HTTP", "Vérifier ce service", "Journal", "Nouvelle version", "Passer à 2.0.0"];
+  const serviceDetailMissing = serviceDetailRequired.filter((part) => !serviceDetailText.includes(part));
+  check("service detail renders", serviceDetailMissing.length === 0 && !serviceDetailText.includes("Change le tag dans le fichier compose"), { missing: serviceDetailMissing, text: serviceDetailText.slice(0, 400) });
+  check("service detail has no JS errors", errors.length === 0, errors.slice());
   const bumpOpened = await evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Passer à 2.0.0'));
     if (!button) return false;
