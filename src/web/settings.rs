@@ -54,6 +54,7 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
             "min_age": app.config.min_age,
             "auto_rollback": if app.config.auto_rollback { "yes" } else { "no" },
             "digest_at": app.config.digest_at,
+            "language": app.config.language,
         },
         "brain": { "backend": backend, "base_url": brain.base_url.as_deref().unwrap_or(""), "model": brain.model },
         "checkpoints": app.config.checkpoints.join(", "),
@@ -74,6 +75,7 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
+        ("language", toml::Value::from(config::normalize_language(field(&form, "language")))),
     ]);
     match config::save_overrides(&app.config_path, change) {
         Ok(()) => saved(&app, ""),

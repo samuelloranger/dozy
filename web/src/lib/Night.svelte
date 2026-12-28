@@ -1,6 +1,7 @@
 <script>
   import { clock, when } from './format.js';
   import Link from './Link.svelte';
+  import { t } from './i18n.svelte.js';
 
   let { night } = $props();
 
@@ -34,20 +35,20 @@
 
 <section class="card night">
   <header>
-    <h2>La nuit</h2>
-    <span>Chaque mise à jour et sa fenêtre de surveillance</span>
+    <h2>{t('common.night.title')}</h2>
+    <span>{t('common.night.subtitle')}</span>
   </header>
   {#if rows.length === 0}
     <div class="empty">
-      <b>Rien à montrer</b>
-      Aucune mise à jour vue dans les dernières 24 h.
+      <b>{t('common.night.emptyTitle')}</b>
+      {t('common.night.emptyBody')}
     </div>
   {/if}
   {#each rows as row (row.id)}
     <Link
       href={`/update/${row.id}`}
       class="row"
-      title={`${row.name} : appliquée ${when(row.applied_at)}`}
+      title={t('common.night.rowTitle', { name: row.name, time: when(row.applied_at) })}
     >
       <span class="nm">{row.name}</span>
       <span class="track">
@@ -78,16 +79,16 @@
       <span></span>
       <span class="track">
         <span style={pos(night.now - 18 * 3600)}>{clock(night.now - 18 * 3600)}</span>
-        <span style={pos(night.now)}>Maintenant</span>
+        <span style={pos(night.now)}>{t('common.night.now')}</span>
         <span style={pos(night.now + 16 * 3600)}>{clock(night.now + 16 * 3600)}</span>
       </span>
     </div>
     <div class="legend">
-      <span><b></b>Surveillé</span>
-      <span><b class="f"></b>Reste à surveiller</span>
-      <span><b class="d"></b>Saine</span>
-      <span><b class="n"></b>Non testée</span>
-      <span><b class="x"></b>Échec</span>
+      <span><b></b>{t('common.night.legend.watched')}</span>
+      <span><b class="f"></b>{t('common.night.legend.remaining')}</span>
+      <span><b class="d"></b>{t('format.pill.ok')}</span>
+      <span><b class="n"></b>{t('common.night.legend.untested')}</span>
+      <span><b class="x"></b>{t('format.pill.failed')}</span>
     </div>
   {/if}
 </section>

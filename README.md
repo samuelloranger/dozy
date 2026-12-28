@@ -114,7 +114,9 @@ backup = "jellyfin_"
 
 The complete examples are in [`examples/dozy.toml`](examples/dozy.toml) and
 [`examples/brain.toml`](examples/brain.toml). Settings changed in the web app are stored in
-`overrides.toml`; summarizer settings are stored in `brain.toml`.
+`overrides.toml`; summarizer settings are stored in `brain.toml`. The interface and the
+summarizer share one `language` setting: `"en"` by default, `"fr"` for French, changeable in
+Settings or in `dozy.toml`.
 
 For deployment hooks, configure the Compose project and services to start. Store only the SHA-256
 digest of the hook token:

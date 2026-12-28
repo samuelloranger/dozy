@@ -35,6 +35,7 @@ pub(super) fn reply(app: &App, mut data: Value) -> Reply {
         "checked_at": app.store.meta("last_event_at")?.and_then(|v| v.parse::<i64>().ok()),
         "update_at": app.config.update_at,
         "csrf": csrf(),
+        "language": app.config.language,
     });
     Ok(Json(data).into_response())
 }

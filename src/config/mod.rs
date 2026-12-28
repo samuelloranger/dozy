@@ -37,7 +37,7 @@ pub struct Config {
     pub checkpoints: Vec<String>,
     #[serde(default = "default_digest_at")]
     pub digest_at: String,
-    /// Language the summarizer writes in.
+    /// UI and summarizer language: "en" (default) or "fr".
     #[serde(default = "default_language")]
     pub language: String,
     /// Pinged after each successful cycle (an external monitor alerts when it stops).
@@ -82,6 +82,14 @@ fn default_checkpoints() -> Vec<String> { ["10m", "1h", "6h", "23h"].map(String:
 fn default_digest_at() -> String { "07:30".into() }
 fn default_language() -> String { "en".into() }
 
+/// Only the languages the UI ships; anything else falls back to English.
+pub fn normalize_language(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().split(['-', '_']).next() {
+        Some("fr") => "fr".into(),
+        _ => "en".into(),
+    }
+}
+
 pub fn duration(text: &str) -> Result<Duration> {
     let text = text.trim();
     let (number, unit) = text.split_at(text.len().saturating_sub(1));
@@ -117,6 +125,7 @@ impl Config {
             service.probe = service.probe.take().filter(|v| !v.is_empty());
             service.notes = service.notes.take().filter(|v| !v.is_empty());
         }
+        config.language = normalize_language(&config.language);
         duration(&config.min_age)?;
         for service in config.services.values() {
             if let Some(age) = &service.min_age {
@@ -204,6 +213,15 @@ pub fn save_overrides(path: &Path, change: toml::Table) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn languages_normalize_to_en_or_fr() {
+        assert_eq!(normalize_language("fr"), "fr");
+        assert_eq!(normalize_language("fr-CA"), "fr");
+        assert_eq!(normalize_language("EN"), "en");
+        assert_eq!(normalize_language(""), "en");
+        assert_eq!(normalize_language("de"), "en");
+    }
 
     #[test]
     fn durations() {

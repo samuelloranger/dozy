@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte.js';
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -30,7 +32,7 @@ function parseRoute() {
 }
 
 export const app = $state({
-  shell: { needs: 0, checked_at: null, update_at: null, csrf: null },
+  shell: { needs: 0, checked_at: null, update_at: null, csrf: null, language: null },
   connected: false,
   everConnected: false,
   route: parseRoute(),
@@ -79,7 +81,7 @@ async function handle(response) {
   if (!response.ok) {
     const message =
       data?.error ??
-      (response.status === 401 ? 'Connexion requise par le reverse proxy.' : `Erreur ${response.status}.`);
+      (response.status === 401 ? t('common.error.unauthorized') : t('common.error.http', { status: response.status }));
     throw new ApiError(message, response.status);
   }
   if (data?.shell) app.shell = data.shell;

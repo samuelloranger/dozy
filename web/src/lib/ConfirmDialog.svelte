@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { t } from './i18n.svelte.js';
 
   let { title, text, confirmLabel, onconfirm, oncancel } = $props();
   let dialog = $state();
@@ -21,6 +22,6 @@
   <p>{text}</p>
   <div class="btns">
     <button class="btn primary" type="button" onclick={onconfirm}>{confirmLabel}</button>
-    <button class="btn" type="button" onclick={() => oncancel()}>Annuler</button>
+    <button class="btn" type="button" onclick={() => oncancel()}>{t('common.cancel')}</button>
   </div>
 </dialog>
