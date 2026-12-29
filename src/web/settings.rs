@@ -92,7 +92,16 @@ fn checked_overlay(app: &App, mut change: toml::Table) -> Result<toml::Table, St
 
 fn secret_status(secret: &crate::config::Secret) -> serde_json::Value {
     // Presence and source only: a secret value is never rendered back.
-    json!({ "set": secret.is_set(), "managed": secret.managed_externally() })
+    let source = if secret.token_env.is_some() {
+        "env"
+    } else if secret.env_file.is_some() {
+        "file"
+    } else if secret.token_command.is_some() {
+        "command"
+    } else {
+        "page"
+    };
+    json!({ "set": secret.is_set(), "managed": secret.managed_externally(), "source": source })
 }
 
 pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
@@ -282,6 +291,12 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     // token is stored; an empty token keeps the existing digest.
     let hook_name = field(&form, "webhook_name");
     if !hook_name.is_empty() {
+        // A new name ends up in its address; older ones stay editable and removable.
+        let new = app.config().webhooks.iter().all(|w| w.name != hook_name);
+        let dots = matches!(hook_name, "." | ".."); // normalised away in an address
+        if new && (dots || !hook_name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))) {
+            return Ok(invalid(s().api_webhook_name));
+        }
         use sha2::{Digest, Sha256};
         let mut hooks: Vec<toml::Value> = app
             .config()

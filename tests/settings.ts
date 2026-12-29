@@ -109,6 +109,11 @@ try {
     const hooks = ["a", "b", "c", "d", "e"];
     await Promise.all(hooks.map((name) => post("/api/settings/general", { webhook_name: name, webhook_project: "p", webhook_services: "s", webhook_token: `token-${name}` })));
     settings = await read();
+    const refused = await Promise.all(["..", "a/b"].map((name) => post("/api/settings/general", { webhook_name: name, webhook_project: "p", webhook_services: "s", webhook_token: "t" })));
+    check("a name that does not fit an address is refused", refused.every((r) => r.status === 422), refused.map((r) => r.status));
+    await post("/api/settings/updates", { update_at: "6:00", digest_at: "7:05", default_lane: "ask", min_age: "0s", auto_rollback: "no" });
+    const times = (await read()).updates;
+    check("a one-digit hour reads back as HH:MM", times.update_at === "06:00" && times.digest_at === "07:05", times);
     check("saves sent together all survive", settings.general.webhooks.length === hooks.length, settings.general.webhooks);
     check("in the same process", dozy.server!.exitCode === null && dozy.server!.pid === pid);
   });

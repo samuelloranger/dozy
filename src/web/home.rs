@@ -46,6 +46,7 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
         "deploys": deploys.iter().map(deploy).collect::<Vec<_>>(),
         "scheduled": updates.iter().filter(|u| u.scheduled()).map(row).collect::<Vec<_>>(),
         "recent": {
+            "items": recent.iter().map(row).collect::<Vec<_>>(),
             "seen": recent.len(),
             "ok": count("ok"),
             "untested": count("untested"),

@@ -98,7 +98,6 @@
       placeholder={t('updates.search_placeholder')}
       aria-label={t('updates.search_label')}
     />
-    <button class="btn" type="submit">{t('updates.search_button')}</button>
   </form>
 
   <nav class="tabs" aria-label={t('updates.filters_label')}>

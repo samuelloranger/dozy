@@ -25,8 +25,12 @@ export function setLocale(value) {
   if (typeof document !== 'undefined') document.documentElement.lang = next;
 }
 
+// `<key>_one` holds the singular of a counted string; French also uses it for zero.
 export function t(key, params = {}) {
-  const template = dictionaries[i18n.locale][key] ?? dictionaries.en[key] ?? key;
+  const count = Number(params.count);
+  const singular = count === 1 || (count === 0 && i18n.locale === 'fr');
+  const one = singular ? `${key}_one` : key;
+  const template = dictionaries[i18n.locale][one] ?? dictionaries[i18n.locale][key] ?? dictionaries.en[key] ?? key;
   return template.replace(/\{(\w+)\}/g, (_, name) =>
     params[name] === undefined ? `{${name}}` : String(params[name]),
   );
