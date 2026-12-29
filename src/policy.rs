@@ -138,6 +138,18 @@ pub fn may_apply(c: &Candidate) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Every guard a human crosses by applying now, for the force dialog and the
+/// audit trail. Approval itself is the normal pending flow, and a stale
+/// backup is a hard stop, so neither is listed here.
+pub fn overridden_guards(c: &Candidate) -> Vec<&'static str> {
+    let mut guards = Vec::new();
+    if major_bump(c.from_version, c.to_version) { guards.push("major version"); }
+    if c.risk == Some("high") { guards.push("breaking changes"); }
+    if c.stateful && c.summary_failed { guards.push("no summary"); }
+    if !c.mature { guards.push("maturing"); }
+    guards
+}
+
 /// `1.4.2 -> 2.0.0`. Versions that are not numbers, or dates, say nothing.
 pub fn major_bump(from: Option<&str>, to: Option<&str>) -> bool {
     let major = |v: &str| {
@@ -185,6 +197,9 @@ mod tests {
         let unsummarized = Candidate { stateful: true, backup_fresh: true, summary_failed: true, ..candidate() };
         assert_eq!(may_apply(&unsummarized), Err("no summary"));
         assert_eq!(may_apply(&Candidate { mature: false, ..candidate() }), Err("maturing"));
+        let crossed = Candidate { to_version: Some("2.0.0"), risk: Some("high"), mature: false, ..candidate() };
+        assert_eq!(overridden_guards(&crossed), ["major version", "breaking changes", "maturing"]);
+        assert!(overridden_guards(&candidate()).is_empty());
     }
 
     #[test]

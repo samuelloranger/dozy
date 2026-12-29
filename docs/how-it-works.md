@@ -44,6 +44,13 @@ Held updates can be applied directly from the page (the hold is cleared and jour
 held aside, or re-proposed
 (`dozy apply|hold|release <id>` on the CLI).
 
+Applying while a guard above is crossed is a **force apply**: the dialog names each guard
+being overridden (major bump, breaking changes, missing summary, min-age remaining), takes
+an optional reason, and asks you to type the service name when two or more guards are
+crossed. The server recomputes the guards — the page never declares them — and the decision
+is journaled with them. Two guards are never overridden: a stateful service still needs a
+fresh backup first ("back up, then force apply"), and the `never` lane offers no apply at all.
+
 ## Backups before stateful updates
 
 Declaring `backup = "prefix_"` for a service makes it stateful. With `backup_dir` set, Dozy

@@ -51,7 +51,17 @@ pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<Stri
 /// The actor is journaled with the guards a human overrode; the auto lane
 /// passes every guard by construction, so its entries override none.
 pub async fn apply(app: &App, id: i64, actor: Actor) -> Result<()> {
-    let result = apply_inner(app, id, &actor).await;
+    apply_with(app, id, actor, None).await
+}
+
+/// Force-apply: a signed decision. The guards crossed are recomputed here,
+/// never declared by the client; with none left to cross it is a plain apply.
+pub async fn force(app: &App, id: i64, actor: Actor, reason: Option<String>) -> Result<()> {
+    apply_with(app, id, actor, Some(reason)).await
+}
+
+async fn apply_with(app: &App, id: i64, actor: Actor, force_reason: Option<Option<String>>) -> Result<()> {
+    let result = apply_inner(app, id, &actor, force_reason.as_ref()).await;
     if let Err(e) = &result {
         app.store.set_error(id, &format!("{e:#}"))?;
         if let Ok(Some(u)) = app.store.update(id) {
@@ -61,7 +71,7 @@ pub async fn apply(app: &App, id: i64, actor: Actor) -> Result<()> {
     result
 }
 
-async fn apply_inner(app: &App, id: i64, actor: &Actor) -> Result<()> {
+async fn apply_inner(app: &App, id: i64, actor: &Actor, force_reason: Option<&Option<String>>) -> Result<()> {
     let _lock = lock(&app.config.data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
@@ -99,18 +109,22 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor) -> Result<()> {
     app.store.start_watch(id, now())?;
     // Guards a human may override; backup freshness and the never lane are
     // hard stops in preflight/waiting and can never appear here.
-    let guards = match crate::policy::may_apply(&super::rules::candidate(app, c, &u)) {
-        Ok(()) => Vec::new(),
-        Err(reason) => vec![reason.to_string()],
-    };
-    let reason = if actor.kind == "auto" {
-        "auto lane"
+    let guards: Vec<String> = crate::policy::overridden_guards(&super::rules::candidate(app, c, &u))
+        .iter().map(|g| g.to_string()).collect();
+    let forced = force_reason.is_some() && !guards.is_empty();
+    let reason = if forced {
+        force_reason.and_then(|r| r.as_deref()).map(str::trim).filter(|r| !r.is_empty())
+            .map(|r| r.chars().take(500).collect::<String>())
+            .unwrap_or_else(|| "force apply".to_string())
+    } else if actor.kind == "auto" {
+        "auto lane".to_string()
     } else if u.status == "held" {
         // Applying clears the hold; the journal says so instead of a release round-trip.
-        "applied from hold"
+        "applied from hold".to_string()
     } else {
-        "asked by the owner"
+        "asked by the owner".to_string()
     };
-    journal(app, NewDecision::new(action::APPLY, actor.clone()).update(id, &u.key).reason(reason).guards(guards));
+    let entry = if forced { action::FORCE } else { action::APPLY };
+    journal(app, NewDecision::new(entry, actor.clone()).update(id, &u.key).reason(reason).guards(guards));
     Ok(())
 }

@@ -35,9 +35,10 @@ const REASONS = [
   'no summary',
   'maturing',
   'found on request',
+  'force apply',
 ];
 
-const GUARDS = [...REASONS, 'stateful service'];
+const GUARDS = [...REASONS, 'stateful service', 'excluded lane'];
 
 export function actionLabel(action) {
   return ACTIONS.includes(action) ? t(`decisions.action.${action}`) : (action ?? '');
@@ -57,4 +58,4 @@ export function guardLabel(guard) {
   return GUARDS.includes(guard) ? t(`decisions.guard.${guard}`) : guard;
 }
 
-export const ACTION_FILTERS = ['', 'apply', 'wait', 'hold', 'rollback', 'deploy', 'settings_change'];
+export const ACTION_FILTERS = ['', 'apply', 'force', 'wait', 'hold', 'rollback', 'deploy', 'settings_change'];

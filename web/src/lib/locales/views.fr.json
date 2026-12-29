@@ -255,5 +255,18 @@
   "decisions.guard.stateful service": "service avec données",
   "update.decisions_heading": "Décisions",
   "update.decisions_note": "Qui a décidé, quand, et quels garde-fous ont été contournés",
-  "update.decisions_empty": "Aucune décision consignée pour cette mise à jour pour l’instant."
+  "update.decisions_empty": "Aucune décision consignée pour cette mise à jour pour l’instant.",
+  "update.toast_force": "Application forcée lancée. La décision est journalisée.",
+  "update.dialog_force_title": "Forcer {name} {version} ?",
+  "update.dialog_force_text": "Ceci traverse des garde-fous que Dozy respecterait normalement. La décision, les garde-fous et ta raison sont écrits dans le journal d’audit.",
+  "update.force_guards_heading": "Garde-fous traversés :",
+  "update.force_maturing_left": "encore {hours} h d’âge minimum",
+  "update.force_backup_first": "Une sauvegarde fraîche est prise d’abord; ce garde-fou n’est jamais traversé.",
+  "update.force_reason_label": "Raison (optionnelle, journalisée)",
+  "update.force_reason_placeholder": "Pourquoi maintenant ?",
+  "update.force_type_name": "Tape {name} pour confirmer",
+  "update.force_apply": "Forcer l’application",
+  "update.backup_then_force": "Sauvegarder puis forcer",
+  "decisions.reason.force apply": "Application forcée, sans raison",
+  "decisions.guard.excluded lane": "lane exclue"
 }

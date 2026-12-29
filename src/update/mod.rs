@@ -13,15 +13,15 @@ mod manual;
 mod recover;
 mod rules;
 
-pub use apply::{apply, preflight};
-pub use backup::back_up_and_apply;
+pub use apply::{apply, force, preflight};
+pub use backup::{back_up_and_apply, back_up_and_force};
 pub use bump::bump;
 pub use check::{Mode, run};
 pub use compose::release_hold;
 pub use deploy::deploy;
 pub use manual::{restart, rollback, rollback_locked, set_held};
 pub use recover::recover;
-pub use rules::{backup_fresh, lane, stateful};
+pub use rules::{backup_fresh, guards, lane, maturing_seconds, stateful};
 
 use crate::App;
 use crate::store::NewDecision;

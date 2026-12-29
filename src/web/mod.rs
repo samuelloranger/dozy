@@ -29,6 +29,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/updates", get(history::history))
         .route("/api/decisions", get(history::decisions))
         .route("/api/update/{id}", get(detail::detail))
+        .route("/api/update/{id}/force", post(detail::force))
         .route("/api/update/{id}/{action}", post(detail::act))
         .route("/api/check", post(check::check_all))
         .route("/api/services", get(services::services))

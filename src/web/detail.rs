@@ -8,7 +8,7 @@ use crate::docker;
 use crate::notify::{name, reason, version};
 use crate::store::Update;
 use crate::{App, update};
-use axum::extract::{Path, State};
+use axum::extract::{Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use serde_json::{Value, json};
@@ -64,6 +64,9 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "detected_at": u.detected_at,
         "checkpoints": checkpoints,
         "log_excerpt": u.log_excerpt.as_deref().filter(|l| !l.is_empty()),
+        "guards": if matches!(u.status.as_str(), "pending" | "held") { update::guards(&app, &u) } else { Vec::new() },
+        "maturing_seconds": update::maturing_seconds(&app, &u),
+        "hard_stops": hard_stops(&app, &u),
         "decisions": app.store.decisions(Some(u.id), None, None, 50)?.iter().map(super::history::decision).collect::<Vec<_>>(),
     });
     reply(&app, data)
@@ -74,12 +77,28 @@ fn actions(app: &App, u: &Update, previous: bool) -> Vec<&'static str> {
     let stale = app.config.backup_command.is_some()
         && update::stateful(app, &u.key)
         && !update::backup_fresh(app, &u.key);
+    let excluded = hard_stops(app, u).contains(&"excluded lane");
     match u.status.as_str() {
+        "pending" if excluded => vec!["hold"],
+        "held" if excluded => vec!["release"],
         "pending" => vec![if stale { "backup" } else { "apply" }, "hold"],
         "held" => vec![if stale { "backup" } else { "apply" }, "release"],
         "watching" | "failed" | "ok" | "untested" if previous => vec!["rollback"],
         _ => Vec::new(),
     }
+}
+
+/// What force can never cross, named so the dialog shows it as blocking.
+fn hard_stops(app: &App, u: &Update) -> Vec<&'static str> {
+    let mut stops = Vec::new();
+    if update::stateful(app, &u.key) && !update::backup_fresh(app, &u.key) {
+        stops.push("no fresh backup");
+    }
+    let configured = app.config.services.get(&u.key).and_then(|s| s.lane).unwrap_or(app.config.default_lane);
+    if configured == crate::policy::Lane::Never {
+        stops.push("excluded lane");
+    }
+    stops
 }
 
 /// A quote from release notes, without its Markdown link targets.
@@ -128,6 +147,46 @@ pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i
         }
         _ => return Ok(StatusCode::NOT_FOUND.into_response()),
     }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(serde::Deserialize, Default)]
+pub(super) struct ForceBody {
+    reason: Option<String>,
+}
+
+/// POST /api/update/{id}/force {reason} — a signed decision. CSRF like every
+/// POST; guards are recomputed server-side in the apply path, the client
+/// never declares them. A stale backup goes through backup-then-force: the
+/// backup guard is a hard stop, not one of the guards being overridden.
+pub(super) async fn force(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    body: Option<Json<ForceBody>>,
+) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    let actor = actor(&app, &headers);
+    let reason = body.and_then(|Json(b)| b.reason);
+    let stale = app.store.update(id)?.is_some_and(|u| {
+        app.config.backup_command.is_some() && update::stateful(&app, &u.key) && !update::backup_fresh(&app, &u.key)
+    });
+    if stale {
+        update::back_up_and_force(app, id, actor, Some(reason));
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    if let Err(e) = update::preflight(&app, id).await {
+        app.store.set_error(id, &format!("{e:#}"))?;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    tokio::spawn(async move {
+        if let Err(e) = update::force(&app, id, actor, reason).await {
+            eprintln!("force {id}: {e:#}");
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

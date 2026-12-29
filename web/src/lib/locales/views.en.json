@@ -255,5 +255,18 @@
   "decisions.guard.stateful service": "service with data",
   "update.decisions_heading": "Decisions",
   "update.decisions_note": "Who decided, when, and which guards were overridden",
-  "update.decisions_empty": "No decision recorded for this update yet."
+  "update.decisions_empty": "No decision recorded for this update yet.",
+  "update.toast_force": "Force apply started. The decision is journaled.",
+  "update.dialog_force_title": "Force {name} {version}?",
+  "update.dialog_force_text": "This crosses guards Dozy would normally wait on. The decision, the guards and your reason are written to the audit trail.",
+  "update.force_guards_heading": "Guards being overridden:",
+  "update.force_maturing_left": "{hours} h of min-age left",
+  "update.force_backup_first": "A fresh backup is taken first; that guard is never overridden.",
+  "update.force_reason_label": "Reason (optional, journaled)",
+  "update.force_reason_placeholder": "Why now?",
+  "update.force_type_name": "Type {name} to confirm",
+  "update.force_apply": "Force apply",
+  "update.backup_then_force": "Back up, then force apply",
+  "decisions.reason.force apply": "Force apply, no reason given",
+  "decisions.guard.excluded lane": "excluded lane"
 }

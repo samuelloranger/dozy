@@ -44,6 +44,26 @@ fn newest_within(prefix: &Path, max_age: Duration) -> bool {
     })
 }
 
+/// Guards applying this update now would cross, recomputed server-side from
+/// the update and the configuration. The page only displays them.
+pub fn guards(app: &App, u: &Update) -> Vec<&'static str> {
+    crate::policy::overridden_guards(&Candidate {
+        floor: Lane::Auto,
+        from_version: u.from_version.as_deref(),
+        to_version: u.to_version.as_deref(),
+        risk: u.risk.as_deref(),
+        summary_failed: u.brain_error.is_some(),
+        stateful: stateful(app, &u.key),
+        backup_fresh: backup_fresh(app, &u.key),
+        mature: now() - u.detected_at >= min_age(app, &u.key),
+    })
+}
+
+/// Seconds of min-age still to wait, when that guard is crossed.
+pub fn maturing_seconds(app: &App, u: &Update) -> i64 {
+    (min_age(app, &u.key) - (now() - u.detected_at)).max(0)
+}
+
 pub(crate) fn candidate<'a>(app: &App, c: &Container, u: &'a Update) -> Candidate<'a> {
     let key = c.key();
     Candidate {
