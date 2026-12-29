@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Raise it when the rules change: cached readings made by older rules are then redone.
-pub const RULES_VERSION: u32 = 3;
+pub const RULES_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -295,25 +295,48 @@ fn says_nothing(folded: &str) -> bool {
 }
 
 /// A whole sentence saying there is nothing: "There are no breaking changes in this release."
+/// "No more Python 3.8." starts alike and announces the opposite, so what is denied must be named.
 fn denial(folded: &str) -> bool {
     let words = words_of(folded);
     let starts = |prefix: &str| words == prefix || words.strip_prefix(prefix).is_some_and(|r| r.starts_with(' '));
-    !starts("no longer")
-        && ["none", "nothing", "no", "there are no", "there is no", "there aren t", "aucun", "aucune", "pas de", "0"].iter().any(|p| starts(p))
+    let short = words.split(' ').count() <= 5 && ["none", "nothing", "aucun", "aucune"].iter().any(|p| starts(p));
+    let named = ["breaking", "change", "changement", "migration", "cassant", "incompatib", "action"].iter().any(|w| words.contains(w));
+    let negative = ["none", "nothing", "no", "there are no", "there is no", "there aren t", "aucun", "aucune", "pas de", "0"];
+    !starts("no longer") && (short || (named && negative.iter().any(|p| starts(p))))
+}
+
+/// What precedes within the same clause. The dot of "2.0" ends nothing.
+fn clause(before: &str) -> &str {
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let start = before
+        .char_indices()
+        .rev()
+        .find(|&(at, c)| {
+            matches!(c, ';' | ':' | '!' | '?' | ',' | '(' | '—')
+                || (c == '.' && !(digit(before[..at].chars().next_back()) && digit(before[at + 1..].chars().next())))
+        })
+        .map_or(0, |(at, c)| at + c.len_utf8());
+    let clause = &before[start..];
+    let clause = clause.rsplit(" but ").next().unwrap_or("");
+    clause.rsplit(" mais ").next().unwrap_or("")
 }
 
 /// The words just before a match, in the same clause, that turn it around.
 fn negated_before(before: &str) -> bool {
-    let clause = before.rsplit(['.', ';', ':', '!', '?', ',', '(', '—']).next().unwrap_or("");
-    let clause = clause.rsplit(" but ").next().unwrap_or("");
-    let clause = clause.rsplit(" mais ").next().unwrap_or("");
-    let words: Vec<&str> = clause.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = clause(before)
+        .split(|c: char| !c.is_alphanumeric() && c != '.')
+        .map(|w| w.trim_matches('.'))
+        .filter(|w| !w.is_empty())
+        .collect();
     let near = &words[words.len().saturating_sub(5)..];
     if near.windows(2).any(|w| w == ["no", "longer"]) {
         return false;
     }
-    let negations = ["no", "not", "without", "non", "aucun", "aucune", "sans", "never", "nothing", "0", "zero", "doesn", "don", "isn", "aren", "didn", "wasn"];
-    near.iter().any(|w| negations.contains(w)) || near.windows(2).any(|w| w == ["pas", "de"])
+    let negations = ["no", "not", "without", "non", "aucun", "aucune", "sans", "never", "nothing", "doesn", "don", "isn", "aren", "didn", "wasn"];
+    near.iter().any(|w| negations.contains(w))
+        || near.windows(2).any(|w| w == ["pas", "de"])
+        // "0 breaking changes", but not the zero of a version.
+        || near.last().is_some_and(|w| matches!(*w, "0" | "zero"))
 }
 
 /// The phrase as whole words (plural and French feminine allowed), not turned around.
@@ -329,7 +352,7 @@ fn mentions(line: &str, phrase: &str) -> bool {
         let denied = rest
             .trim_start_matches(['s', ' '])
             .strip_prefix([':', '-'])
-            .is_some_and(says_nothing);
+            .is_some_and(|after| !after.trim().is_empty() && says_nothing(after));
         starts && ends && !denied && !negated_before(&line[..at])
     })
 }
@@ -420,7 +443,8 @@ fn without_shortcodes(text: &str) -> String {
 fn section_of(title: &str) -> Option<usize> {
     let words = words_of(&without_shortcodes(&fold(title)));
     let continues = |rest: &str| {
-        ["in ", "for ", "and ", "since "].iter().any(|w| rest.starts_with(w))
+        const GOES_ON: [&str; 13] = ["in", "for", "and", "since", "features", "feature", "apis", "api", "options", "settings", "endpoints", "commands", "fonctionnalites"];
+        rest.split(' ').next().is_some_and(|w| GOES_ON.contains(&w))
             || rest.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())
     };
     CATEGORIES.iter().position(|c| {
@@ -452,6 +476,7 @@ fn removal_entry(folded: &str) -> bool {
     let later = ["will be removed", "to be removed", "will drop", "will remove"];
     VERBS.iter().any(|v| mentions(folded, v))
         && !later.iter().any(|w| folded.contains(w))
+
         && !tidying.iter().any(|w| folded.contains(w))
         && (gone.iter().any(|w| folded.contains(w)) || (begins && folded.contains('`')))
 }
@@ -485,15 +510,22 @@ impl Reading {
         let mut titles: Vec<(usize, Option<usize>)> = Vec::new();
         // A list item that only names a section, covering the items nested under it.
         let mut list: Option<(usize, usize)> = None;
-        for raw in visible(text).lines() {
+        let text = visible(text);
+        let lines: Vec<&str> = text.lines().collect();
+        let depth_of = |line: &str| line.len() - line.trim_start().len();
+        for (at, &raw) in lines.iter().enumerate() {
             let title = heading(raw);
             let line = bare(title.map_or(raw, |(_, t)| t));
-            let folded = without_shortcodes(&fold(&line));
+            // "Drag-and-drop support" drops nothing.
+            let folded = without_shortcodes(&fold(&line)).replace("drag-and-drop", "dnd").replace("drag and drop", "dnd");
             if folded.is_empty() {
                 continue;
             }
-            let indent = raw.len() - raw.trim_start().len();
-            if list.is_some_and(|(at, _)| indent <= at || title.is_some()) {
+            let indent = depth_of(raw);
+            let item = raw.trim_start().starts_with(['-', '*', '+']);
+            let has_children = || lines[at + 1..].iter().find(|l| !l.trim().is_empty()).is_some_and(|l| depth_of(l) > indent);
+            let label = folded.strip_suffix(':').unwrap_or(&folded);
+            if list.is_some_and(|(open, _)| indent <= open || title.is_some()) {
                 list = None;
             }
             if let Some((depth, title)) = title {
@@ -507,9 +539,18 @@ impl Reading {
                 if section.is_some_and(|i| CATEGORIES[i].labels.contains(&words_of(&folded).as_str())) {
                     continue;
                 }
-            } else if let Some(named) = folded.strip_suffix(':').and_then(section_of) {
+            } else if let Some(named) = section_of(label)
+                .filter(|&i| CATEGORIES[i].labels.contains(&words_of(label).as_str()))
+                .filter(|_| folded.ends_with(':') || (item && has_children()))
+            {
                 list = Some((indent, named));
                 continue;
+            } else if !item && folded.ends_with(':') {
+                // "This release contains breaking changes:" covers what follows it.
+                if let Some(i) = CATEGORIES.iter().position(|c| c.phrases.iter().any(|p| mentions(&folded, p))) {
+                    titles.retain(|(open, _)| *open < 7);
+                    titles.push((7, Some(i)));
+                }
             }
             let link_only = folded.split_whitespace().next_back().is_some_and(|w| w.starts_with("http"))
                 && (folded.starts_with("http") || folded.starts_with("full changelog"));
@@ -881,5 +922,29 @@ mod tests {
         assert_eq!((a.level, a.score), (Level::Medium, Some(40)));
         let b = analyze(&["- Remove unused `tmpDir` variable.\n- Removed unnecessary API calls."], None, None);
         assert_eq!(b.level, Level::Low, "{:?}", b.findings);
+    }
+
+    #[test]
+    fn versions_announcements_and_negative_openings_are_not_denials() {
+        for notes in [
+            "- Version 2.0 introduces breaking changes",
+            "- PostgreSQL 12.0 support has been removed",
+            "- Python 3.0 is no longer supported",
+            "- Immich v2.0 requires a database migration",
+            "This release contains breaking changes:\n\n- The listen key moved.",
+            "Cette version contient des changements cassants :\n- La clé change.",
+            "## Breaking Changes\n- `--no-cache` is now the default.",
+            "## Breaking Changes\n- No more Python 3.8.",
+            "## Breaking Changes\n- No default password: set `ADMIN_PASSWORD` before starting.",
+            "## Removed features\n- The legacy theme.",
+            "* BREAKING\n  * The listen key moved.",
+        ] {
+            let a = analyze(&[notes], Some("1.2.3"), Some("1.2.4"));
+            assert!(a.score.is_some_and(|s| s >= 60), "{notes:?} -> {:?} {:?}", a.level, a.reasons);
+        }
+        let gitea = analyze(&["* BREAKING\n  * The listen key moved."], None, None);
+        assert_eq!(gitea.findings[0].quote, "The listen key moved.");
+        let drag = analyze(&["- Add drag-and-drop support for images."], None, None);
+        assert!(!codes(&drag).contains(&"removed"), "{:?}", drag.reasons);
     }
 }
