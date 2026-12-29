@@ -12,6 +12,8 @@ const FORGET_AFTER: i64 = 3600;
 
 pub async fn tick(app: &App, now: i64) -> Result<()> {
     let _lock = update::lock(&app.config().data_dir).await?;
+    // Snoozes reappear and pins lapse on their own, journaled as Dozy's decision.
+    update::expire_deferrals(app)?;
     let interrupted = !app.store.applying()?.is_empty();
     let mut containers = docker::containers(&app.config().stacks_dir).await?;
     containers.retain(|c| !app.config().services.get(&c.key()).is_some_and(|s| s.ignore));

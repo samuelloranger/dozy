@@ -1,8 +1,8 @@
 // Labels for the decisions audit trail. The server stores stable codes; the
 // page translates the ones it knows and shows anything else as written, so a
-// future action (force/skip/snooze/pin) still reads sensibly before its
-// translation lands.
+// future action still reads sensibly before its translation lands.
 import { t } from './i18n.svelte.js';
+import { parseDeferReason } from './defer-reason.js';
 
 const ACTIONS = [
   'apply',
@@ -20,8 +20,11 @@ const ACTIONS = [
   'settings_change',
   'force',
   'skip',
+  'unskip',
   'snooze',
+  'unsnooze',
   'pin',
+  'unpin',
 ];
 
 const ACTORS = ['human', 'auto', 'brain', 'system', 'cli', 'webhook'];
@@ -53,6 +56,9 @@ const REASONS = [
   'deployed',
   'no change',
   'the service did not come up with the new image',
+  'skip this version',
+  'snooze expired',
+  'snooze expired, superseded by a newer update',
 ];
 
 const GUARDS = [...REASONS, 'stateful service', 'excluded lane'];
@@ -71,11 +77,26 @@ export function reasonLabel(reason) {
   // Codes that carry a parameter.
   if (reason.startsWith('tag ')) return t('decisions.reason.tag', { tag: reason.slice(4) });
   if (reason.startsWith('failed: ')) return t('decisions.reason.failed', { detail: reason.slice(8) });
-  return REASONS.includes(reason) ? t(`decisions.reason.${reason}`) : reason;
+  if (REASONS.includes(reason)) return t(`decisions.reason.${reason}`);
+  const dated = parseDeferReason(reason);
+  if (dated) return t(dated.key, dated.params);
+  return reason;
 }
 
 export function guardLabel(guard) {
   return GUARDS.includes(guard) ? t(`decisions.guard.${guard}`) : guard;
 }
 
-export const ACTION_FILTERS = ['', ...ACTIONS.filter((action) => !['skip', 'snooze', 'pin'].includes(action))];
+export const ACTION_FILTERS = [
+  '',
+  'apply',
+  'force',
+  'wait',
+  'hold',
+  'skip',
+  'snooze',
+  'pin',
+  'rollback',
+  'deploy',
+  'settings_change',
+];

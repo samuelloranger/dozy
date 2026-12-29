@@ -17,6 +17,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)): Path<(String, String)>) -> Reply {
+    update::expire_deferrals(&app)?;
     let key = format!("{project}/{service}");
     let Some(known) = app.store.known()?.into_iter().find(|k| k.key == key) else {
         return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
@@ -31,6 +32,7 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
     let lane = running.as_ref().map(|c| update::lane(&app, c)).unwrap_or(config.default_lane);
     let pending = app.store.pending_for(&key)?;
     let newer = app.store.new_tags(false)?.into_iter().find(|t| t.key == key);
+    let pin = update::pinned(&app, &key)?;
     let data = json!({
         "name": name(&key),
         "state": known.state,
@@ -54,6 +56,12 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
             "ignore": if settings.is_some_and(|s| s.ignore) { "yes" } else { "no" },
             "backup": settings.and_then(|s| s.backup.as_deref()).unwrap_or(""),
         },
+        "pin": pin.map(|p| json!({
+            "until": p.until,
+            "reason": p.reason,
+            "expiring_soon": p.until <= crate::now() + update::PIN_REMIND_WITHIN,
+        })),
+        "pin_max_days": update::PIN_MAX_DAYS,
         "logs": logs,
     });
     reply(&app, data)
@@ -141,4 +149,57 @@ pub(super) fn lane_code(lane: Lane) -> &'static str {
         Lane::Ask => "ask",
         Lane::Never => "never",
     }
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct PinBody {
+    /// Expiry as epoch seconds. Mandatory, future, at most 90 days out;
+    /// all three are enforced server-side in `update::pin`.
+    #[serde(default)]
+    until: Option<i64>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// POST /api/service/{project}/{service}/pin {until, reason?} (#6).
+/// The pin sits next to the lane on the page and never changes it.
+pub(super) async fn pin(
+    State(app): State<Arc<App>>,
+    Path((project, service)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Option<Json<PinBody>>,
+) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    let key = format!("{project}/{service}");
+    if !app.store.known()?.iter().any(|k| k.key == key) {
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
+    }
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    Ok(match update::pin(&app, &key, body.until.unwrap_or(0), actor(&app, &headers), body.reason) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}")),
+    })
+}
+
+/// POST /api/service/{project}/{service}/unpin {reason?} (#6).
+pub(super) async fn unpin(
+    State(app): State<Arc<App>>,
+    Path((project, service)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Option<Json<PinBody>>,
+) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    let key = format!("{project}/{service}");
+    if !app.store.known()?.iter().any(|k| k.key == key) {
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
+    }
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    Ok(match update::unpin(&app, &key, actor(&app, &headers), body.reason) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}")),
+    })
 }

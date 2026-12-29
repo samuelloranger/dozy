@@ -61,6 +61,17 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
         });
     let services: Vec<&str> = hook.services.iter().map(String::as_str).collect();
     let keys: Vec<String> = services.iter().map(|s| format!("{}/{s}", hook.project)).collect();
+    // A pin holds the service at its version until its date, webhook included:
+    // deploying a newer image would defeat the owner's dated hold.
+    super::expire_deferrals(app)?;
+    for key in &keys {
+        if let Some(pin) = super::pinned(app, key)? {
+            bail!(
+                "{}",
+                fill(s().err_service_pinned, &[("key", key.clone()), ("date", super::date_of(pin.until))])
+            );
+        }
+    }
     // What runs now is set aside first: after the pull, nothing may name it any more.
     for key in &keys {
         if let Some(c) = before.get(key)

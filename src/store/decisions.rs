@@ -2,8 +2,8 @@
 //! and which guards were overridden. Entries never carry a secret: reasons are
 //! stable codes or short operator-facing text, never tokens or credentials.
 //!
-//! This is the write API every action uses. The bypass actions that do not
-//! exist yet (force/skip/snooze/pin, issues #3-#6) record through
+//! This is the write API every action uses. The bypass actions
+//! (force/skip/snooze/pin, issues #3-#6) and their reversals record through
 //! [`Store::record_decision`] with their action constant and the guards they
 //! overrode, exactly like rollback does today.
 
@@ -27,6 +27,14 @@ pub mod action {
     pub const SELF_UPDATE: &str = "self_update";
     pub const SETTINGS_CHANGE: &str = "settings_change";
     pub const FORCE: &str = "force";
+    // Bypass actions (issues #3-#6) and their reversals.
+    pub const FORCE: &str = "force";
+    pub const SKIP: &str = "skip";
+    pub const UNSKIP: &str = "unskip";
+    pub const SNOOZE: &str = "snooze";
+    pub const UNSNOOZE: &str = "unsnooze";
+    pub const PIN: &str = "pin";
+    pub const UNPIN: &str = "unpin";
 }
 
 /// Who decided. `kind` is a stable code the page translates; `name` is the

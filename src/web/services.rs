@@ -4,13 +4,15 @@ use super::queries::{is_blind, source_of};
 use super::service::lane_code;
 use super::shell::{Reply, reply};
 use crate::notify::name;
-use crate::{App, docker, update};
+use crate::{App, docker, now, update};
 use axum::extract::State;
 use serde_json::json;
 use std::sync::Arc;
 
 pub(super) async fn services(State(app): State<Arc<App>>) -> Reply {
+    update::expire_deferrals(&app)?;
     let newer = app.store.new_tags(false)?;
+    let pins = app.store.pins(now())?;
     // The lane filter needs the effective lane, including the opt-out label
     // only a running container carries. Docker being unreachable must not
     // break the list: fall back to the configured lane, like the detail page
@@ -43,6 +45,9 @@ pub(super) async fn services(State(app): State<Arc<App>>) -> Reply {
                     }),
             ),
             "newer": newer.iter().find(|t| t.key == s.key).map(|t| &t.latest),
+            "pin_until": pins.iter().find(|p| p.key == s.key).map(|p| p.until),
+            "pin_expiring_soon": pins.iter().find(|p| p.key == s.key)
+                .is_some_and(|p| p.until <= now() + update::PIN_REMIND_WITHIN),
             "proof": proof,
             "blind": is_blind(&app, &s),
             "repo": source_of(&app, &s),

@@ -8,8 +8,16 @@ use serde_json::json;
 use std::sync::Arc;
 
 pub(super) async fn history(State(app): State<Arc<App>>) -> Reply {
+    crate::update::expire_deferrals(&app)?;
     let since = now() - 7 * 86400;
-    let updates = app.store.since(since)?;
+    let mut updates = app.store.since(since)?;
+    // A skip is permanent until undone and a snooze is dated: both stay in
+    // history past the week, so they can be reversed from there (#4, #5).
+    for old in app.store.deferred()? {
+        if !updates.iter().any(|u| u.id == old.id) {
+            updates.push(old);
+        }
+    }
     let deploys = app.store.deploys(since)?;
     let data = json!({
         "updates": updates.iter().map(row).collect::<Vec<_>>(),

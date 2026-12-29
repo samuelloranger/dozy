@@ -44,6 +44,31 @@ Held updates can be applied directly from the page (the hold is cleared and jour
 held aside, or re-proposed
 (`dozy apply|hold|release <id>` on the CLI).
 
+## Deferring on purpose: skip, snooze, pin
+
+Three dated, reversible ways to say "not now", each journaled with an optional reason —
+reversals included:
+
+- **Skip this version** refuses that exact image permanently: it is never proposed again,
+  while a newer version is proposed normally. Undo it any time from the update's page or the
+  **Skipped** tab of Updates, which keeps skipped versions past the usual week.
+- **Snooze** is the default defer action, replacing the indefinite hold on the page: 1, 7 or
+  30 days, then the update reappears on its own (journaled as Dozy's decision). Checking
+  meanwhile does not resurrect it early, a newer version is still proposed normally, and you
+  can propose it again early from its page. The indefinite hold remains available through
+  the API and CLI (`dozy hold|release <id>`).
+- **Pin** holds a whole service at its current version until a date, from the service page
+  next to its lane. The expiry is mandatory and at most **90 days** out, enforced by the
+  server — a pin is not a disguised `never` lane, and expiring never changes the lane.
+  While pinned, nothing is proposed or applied for the service, webhook deploys included;
+  a manual tag bump you ask for explicitly still goes through. Pinned services carry a
+  badge in Services, you are reminded within a week of expiry (notification, daily digest
+  and the home page), and unpinning is one tap on the service page.
+
+A skipped or snoozed update offers no apply until it is proposed again, so the hard stops
+below keep their meaning. The summarizer has no part in any of this: it can still only hold
+an update back.
+
 Applying while a guard above is crossed is a **force apply**: the dialog names each guard
 being overridden (major bump, breaking changes, missing summary, min-age remaining), takes
 an optional reason, and asks you to type the service name when two or more guards are

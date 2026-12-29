@@ -18,6 +18,8 @@
   let acting = $state(null);
   let dialog = $state(null);
   let forceReason = $state('');
+  let skipReason = $state('');
+  let snoozeOpen = $state(false);
   let typedName = $state('');
   let requestId = 0;
 
@@ -58,20 +60,35 @@
     apply: 'update.toast_apply',
     force: 'update.toast_force',
     rollback: 'update.toast_rollback',
+    skip: 'update.toast_skip',
+    unskip: 'update.toast_unskip',
+    unsnooze: 'update.toast_unsnooze',
   };
 
-  async function perform(action) {
+  async function perform(action, body = undefined, message = undefined) {
     dialog = null;
+    snoozeOpen = false;
     acting = action;
     try {
-      await apiPost(`/api/update/${id}/${action}`, action === 'force' ? { reason: forceReason.trim() || undefined, guards: data.guards } : undefined);
-      toast(t(messages[action] ?? 'update.toast_action_sent'));
+      const payload =
+        body ??
+        (action === 'force'
+          ? { reason: forceReason.trim() || undefined, guards: data.guards }
+          : action === 'skip'
+            ? { reason: skipReason.trim() || undefined }
+            : undefined);
+      await apiPost(`/api/update/${id}/${action}`, payload);
+      toast(message ?? t(messages[action] ?? 'update.toast_action_sent'));
       triggerRefresh(0);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
       acting = null;
     }
+  }
+
+  function snooze(days) {
+    perform('snooze', { days }, t('update.toast_snooze', { days }));
   }
 
   function run(action) {
@@ -93,6 +110,16 @@
         title: t('update.dialog_apply_title', { name: data.name, version: data.version }),
         text: t('update.dialog_apply_text'),
         confirmLabel: t(action === 'backup' ? 'update.backup_then_apply' : 'update.apply_version'),
+      };
+      return;
+    }
+    if (action === 'skip') {
+      skipReason = '';
+      dialog = {
+        action,
+        title: t('update.dialog_skip_title', { name: data.name, version: data.version }),
+        text: t('update.dialog_skip_text'),
+        confirmLabel: t('update.skip_confirm'),
       };
       return;
     }
@@ -123,25 +150,56 @@
 
   {#if data.busy}
     <p class="lede" role="status">{t('update.busy')}</p>
-  {:else if can('backup') || can('apply') || can('hold') || can('release') || can('rollback')}
+  {:else if data.actions?.length}
     <div class="btns actions">
-      {#if data.status === 'pending' || data.status === 'held'}
-        {#if can('backup')}
-          <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('backup')}>
-            {#if acting === 'backup'}{t('update.backup_running')}{:else}{t('update.backup_then_apply')}{/if}
-          </button>
-        {:else if can('apply')}
-          <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('apply')}>
-            {#if acting === 'apply'}{t('update.apply_running')}{:else}{t('update.apply_version')}{/if}
-          </button>
-        {/if}
-        {#if data.status === 'pending' && can('hold')}
-          <button class="btn" type="button" disabled={acting !== null} onclick={() => run('hold')}>
-            {#if acting === 'hold'}{t('update.hold_running')}{:else}{t('update.hold')}{/if}
-          </button>
-        {/if}
+      {#if can('backup')}
+        <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('backup')}>
+          {#if acting === 'backup'}{t('update.backup_running')}{:else}{t('update.backup_then_apply')}{/if}
+        </button>
+      {:else if can('apply')}
+        <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('apply')}>
+          {#if acting === 'apply'}{t('update.apply_running')}{:else}{t('update.apply_version')}{/if}
+        </button>
       {/if}
-      {#if data.status === 'held' && can('release')}
+      {#if can('unsnooze')}
+        <button class="btn primary" type="button" disabled={acting !== null} onclick={() => perform('unsnooze')}>
+          {#if acting === 'unsnooze'}{t('update.unsnooze_running')}{:else}{t('update.unsnooze')}{/if}
+        </button>
+      {/if}
+      {#if can('unskip')}
+        <button class="btn primary" type="button" disabled={acting !== null} onclick={() => perform('unskip')}>
+          {#if acting === 'unskip'}{t('update.unskip_running')}{:else}{t('update.unskip')}{/if}
+        </button>
+      {/if}
+      {#if can('snooze')}
+        <span class="menu-wrap">
+          <button
+            class="btn"
+            type="button"
+            disabled={acting !== null}
+            aria-haspopup="menu"
+            aria-expanded={snoozeOpen}
+            onclick={() => (snoozeOpen = !snoozeOpen)}
+          >
+            {#if acting === 'snooze'}{t('update.snooze_running')}{:else}{t('update.snooze')} ▾{/if}
+          </button>
+          {#if snoozeOpen}
+            <span class="menu" role="menu" aria-label={t('update.snooze_menu_label')}>
+              {#each data.snooze_days ?? [1, 7, 30] as days (days)}
+                <button type="button" role="menuitem" onclick={() => snooze(days)}>
+                  {t(`update.snooze_${days}`)}
+                </button>
+              {/each}
+            </span>
+          {/if}
+        </span>
+      {/if}
+      {#if can('skip')}
+        <button class="btn" type="button" disabled={acting !== null} onclick={() => run('skip')}>
+          {#if acting === 'skip'}{t('update.skip_running')}{:else}{t('update.skip')}{/if}
+        </button>
+      {/if}
+      {#if can('release')}
         <button class="btn" type="button" disabled={acting !== null} onclick={() => run('release')}>
           {#if acting === 'release'}{t('update.release_running')}{:else}{t('update.release')}{/if}
         </button>
@@ -154,7 +212,11 @@
     </div>
   {/if}
 
-  {#if data.reason}
+  {#if data.status === 'snoozed' && data.defer_until}
+    <p class="callout" role="status">{t('update.snoozed_until', { time: when(data.defer_until) })}</p>
+  {:else if data.status === 'skipped'}
+    <p class="callout" role="status">{t('update.skipped_note')}</p>
+  {:else if data.reason}
     <p class="lede">{data.reason}</p>
   {/if}
   {#if data.last_error && !data.busy}
@@ -296,6 +358,12 @@
       onconfirm={() => perform(dialog.action)}
       oncancel={() => (dialog = null)}
     >
+      {#if dialog.action === 'skip'}
+        <label class="f">
+          <span>{t('update.skip_reason_label')}</span>
+          <input type="text" bind:value={skipReason} maxlength="500" placeholder={t('update.skip_reason_placeholder')} />
+        </label>
+      {/if}
       {#if dialog.action === 'force'}
         <p class="note">{t('update.force_guards_heading')}</p>
         <ul class="guard-list">

@@ -7,6 +7,7 @@ mod backup;
 mod bump;
 mod check;
 mod compose;
+mod defer;
 mod deploy;
 mod edit;
 mod manual;
@@ -18,6 +19,10 @@ pub use backup::{back_up_and_apply, back_up_and_force};
 pub use bump::bump;
 pub use check::{Mode, run};
 pub use compose::release_hold;
+pub use defer::{
+    PIN_MAX_DAYS, PIN_REMIND_WITHIN, SNOOZE_DAYS, date_of, expire_deferrals, pin, pinned, remind_expiring_pins, skip,
+    snooze, unpin, unskip, unsnooze,
+};
 pub use deploy::deploy;
 pub use manual::{restart, rollback, rollback_locked, set_held};
 pub use recover::recover;

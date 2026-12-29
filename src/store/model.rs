@@ -38,6 +38,8 @@ pub struct Update {
     pub target_digest: Option<String>,
     /// Why the last attempt to act on it did not go through.
     pub last_error: Option<String>,
+    /// When a snoozed update is proposed again (status `snoozed` only).
+    pub defer_until: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -63,13 +65,13 @@ impl Update {
 
     /// The new image ran under this service. Until then `applied_at` only says when it was found.
     pub fn applied(&self) -> bool {
-        !matches!(self.status.as_str(), "pending" | "held" | "applying")
+        !matches!(self.status.as_str(), "pending" | "held" | "snoozed" | "skipped" | "applying")
             && !matches!(self.reason.as_deref(), Some("apply failed" | "interrupted"))
     }
 
     /// Something that happened to a running service (as opposed to waiting, or a finished job).
     pub fn happened(&self) -> bool {
-        !matches!(self.status.as_str(), "pending" | "held" | "done")
+        !matches!(self.status.as_str(), "pending" | "held" | "snoozed" | "skipped" | "done")
     }
 }
 
@@ -97,7 +99,7 @@ pub struct Known {
 pub(super) const UPDATE_COLUMNS: &str = "id, key, image_ref, from_image, to_image, from_version, to_version, from_revision, \
   to_revision, source, applied_at, detected_at, status, reason, stop_requested, probe_failures, probe_successes, \
   next_checkpoint, decided_at, log_excerpt, notes_url, notes_kind, summary, risk, breaking, brain_error, attempts, \
-  origin, target_digest, last_error, to_ref";
+  origin, target_digest, last_error, to_ref, defer_until";
 
 pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
     let breaking: Option<String> = r.get(24)?;
@@ -110,7 +112,7 @@ pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
         notes_kind: r.get(21)?, summary: r.get(22)?, risk: r.get(23)?,
         breaking: breaking.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
         brain_error: r.get(25)?, attempts: r.get(26)?, origin: r.get(27)?, target_digest: r.get(28)?, last_error: r.get(29)?,
-        to_ref: r.get(30)?,
+        to_ref: r.get(30)?, defer_until: r.get(31)?,
     })
 }
 

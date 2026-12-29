@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
+    crate::update::expire_deferrals(&app)?;
     let at = now();
     let updates = current_updates(&app, at)?;
     let recent: Vec<Update> =
@@ -57,6 +58,11 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
         "night": night(&updates, &app.config().checkpoint_seconds()?, at),
         "blind": { "total": blind.len(), "first": blind.iter().take(6).map(blind_service).collect::<Vec<Value>>() },
         "verdicts": verdicts.iter().map(|u| row(u)).collect::<Vec<_>>(),
+        // Reminder before expiry (#6): pins lapsing within the week.
+        "pins_expiring": app.store.pins(at)?.into_iter()
+            .filter(|p| p.until <= at + crate::update::PIN_REMIND_WITHIN)
+            .map(|p| json!({ "key": p.key, "name": name(&p.key), "until": p.until, "reason": p.reason }))
+            .collect::<Vec<_>>(),
     });
     reply(&app, data)
 }
