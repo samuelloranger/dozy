@@ -85,16 +85,19 @@ impl Store {
         };
         let mut expired = Vec::new();
         for u in due {
-            let newer_waiting = self
-                .pending_for(&u.key)?
-                .is_some_and(|p| p.id != u.id);
-            let claimed = if newer_waiting {
+            // Applied, skipped or still waiting: whatever came after makes this one stale.
+            let overtaken: bool = self.db().query_row(
+                "SELECT EXISTS(SELECT 1 FROM updates WHERE key=?1 AND id>?2)",
+                params![u.key, u.id],
+                |r| r.get(0),
+            )?;
+            let claimed = if overtaken {
                 self.transition(u.id, &["snoozed"], "superseded", "snooze expired", None, now)?
             } else {
                 self.unsnooze_update(u.id, "snooze expired", now)?
             };
             if claimed {
-                expired.push((u, newer_waiting));
+                expired.push((u, overtaken));
             }
         }
         Ok(expired)
@@ -198,8 +201,9 @@ mod tests {
     use super::super::model::Update;
     use super::*;
 
-    fn store() -> (Store, std::path::PathBuf) {
-        let path = std::env::temp_dir().join(format!("dozy-defer-{}.db", std::process::id()));
+    // One file per test: they run side by side.
+    fn store(name: &str) -> (Store, std::path::PathBuf) {
+        let path = std::env::temp_dir().join(format!("dozy-defer-{name}-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         (Store::open(&path).unwrap(), path)
     }
@@ -212,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_skip_refuses_that_image_until_unskipped() {
-        let (store, path) = store();
+        let (store, path) = store("skip");
         let id = pending(&store, "shop/web", "sha256:new", 10);
         assert!(store.skip_update(id, 20).unwrap());
         assert!(!store.skip_update(id, 21).unwrap(), "already skipped");
@@ -228,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_snooze_expires_back_to_pending_exactly_once() {
-        let (store, path) = store();
+        let (store, path) = store("snooze");
         let id = pending(&store, "shop/web", "sha256:new", 10);
         assert!(store.snooze_update(id, 100, 20).unwrap());
         assert_eq!(store.update(id).unwrap().unwrap().defer_until, Some(100));
@@ -246,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_snooze_overtaken_by_a_newer_update_is_superseded() {
-        let (store, path) = store();
+        let (store, path) = store("overtaken");
         let old = pending(&store, "shop/web", "sha256:old", 10);
         assert!(store.snooze_update(old, 100, 20).unwrap());
         let _newer = pending(&store, "shop/web", "sha256:newer", 30);
@@ -260,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_pin_expires_without_a_lane_and_reminds_once() {
-        let (store, path) = store();
+        let (store, path) = store("pin");
         store.set_pin("shop/web", 1000, Some("freeze"), 10).unwrap();
         assert_eq!(store.pin_for("shop/web", 999).unwrap().unwrap().reason.as_deref(), Some("freeze"));
         assert!(store.pin_for("shop/web", 1000).unwrap().is_none(), "expired rows do not count");
@@ -275,6 +279,33 @@ mod tests {
         assert_eq!(store.expire_pins(2000).unwrap().len(), 1);
         assert!(store.expire_pins(2001).unwrap().is_empty(), "claimed once");
         assert!(store.clear_pin("shop/web").unwrap().is_none());
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn what_was_deferred_meanwhile_is_not_undone() {
+        let (store, path) = store("race");
+        let id = pending(&store, "shop/web", "sha256:new", 10);
+        assert!(store.keep_waiting(id, "maturing", 11).unwrap());
+        assert!(store.skip_update(id, 20).unwrap());
+        // A check that was still reading the notes, then an apply that was still preparing.
+        assert!(!store.keep_waiting(id, "maturing", 21).unwrap());
+        assert!(!store.start_applying(id, "{}", 22).unwrap());
+        assert_eq!(store.update(id).unwrap().unwrap().status, "skipped");
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_snooze_overtaken_by_a_skipped_update_stays_down() {
+        let (store, path) = store("skipped-newer");
+        let old = pending(&store, "shop/web", "sha256:old", 10);
+        assert!(store.snooze_update(old, 100, 20).unwrap());
+        let newer = pending(&store, "shop/web", "sha256:newer", 30);
+        assert!(store.skip_update(newer, 40).unwrap());
+        assert!(store.expire_snoozes(100).unwrap()[0].1);
+        assert_eq!(store.update(old).unwrap().unwrap().status, "superseded");
         drop(store);
         let _ = std::fs::remove_file(&path);
     }

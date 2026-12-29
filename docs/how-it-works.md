@@ -60,8 +60,8 @@ reversals included:
 - **Pin** holds a whole service at its current version until a date, from the service page
   next to its lane. The expiry is mandatory and at most **90 days** out, enforced by the
   server — a pin is not a disguised `never` lane, and expiring never changes the lane.
-  While pinned, nothing is proposed or applied for the service, webhook deploys included;
-  a manual tag bump you ask for explicitly still goes through. Pinned services carry a
+  While pinned, nothing is proposed or applied for the service: approvals, force, webhook
+  deploys and manual tag bumps are refused. Rolling back and restarting stay possible. Pinned services carry a
   badge in Services, you are reminded within a week of expiry (notification, daily digest
   and the home page), and unpinning is one tap on the service page.
 

@@ -29,6 +29,14 @@ pub fn date_of(at: i64) -> String {
         .unwrap_or_default()
 }
 
+/// The coded part always, the owner's words after it: neither replaces the other.
+fn coded(code: String, reason: Option<String>) -> String {
+    match clean(reason) {
+        Some(words) => format!("{code} — {words}"),
+        None => code,
+    }
+}
+
 /// The owner's optional reason, trimmed and bounded like force's.
 fn clean(reason: Option<String>) -> Option<String> {
     reason.map(|r| r.trim().chars().take(500).collect::<String>()).filter(|r| !r.is_empty())
@@ -88,7 +96,7 @@ pub fn snooze(app: &App, id: i64, days: i64, actor: Actor, reason: Option<String
     if !app.store.snooze_update(id, until, now())? {
         return Err(wrong_state(&u));
     }
-    let reason = clean(reason).unwrap_or_else(|| format!("snooze:{days}d"));
+    let reason = coded(format!("snooze:{days}d"), reason);
     journal(app, NewDecision::new(action::SNOOZE, actor).update(id, &u.key).reason(reason));
     Ok(())
 }
@@ -120,7 +128,7 @@ pub fn pin(app: &App, key: &str, until: i64, actor: Actor, reason: Option<String
     }
     let reason = clean(reason);
     app.store.set_pin(key, until, reason.as_deref(), at)?;
-    let journal_reason = reason.unwrap_or_else(|| format!("pin until {}", date_of(until)));
+    let journal_reason = coded(format!("pin until {}", date_of(until)), reason);
     journal(app, NewDecision::new(action::PIN, actor).service(key).reason(journal_reason));
     Ok(())
 }
@@ -163,6 +171,10 @@ pub fn expire_deferrals(app: &App) -> Result<()> {
 /// Reminds the owner before a pin expires, through the usual notification
 /// channels, once per pin. The daily digest repeats it in its window.
 pub async fn remind_expiring_pins(app: &App) {
+    // Nowhere to send: wait quietly for a channel. The badge, Home and the digest carry it.
+    if app.config().ntfy.is_none() && app.store.push_subscription_count().is_ok_and(|n| n == 0) {
+        return;
+    }
     let at = now();
     let due = match app.store.pins_to_remind(at, PIN_REMIND_WITHIN) {
         Ok(due) => due,
@@ -178,8 +190,7 @@ pub async fn remind_expiring_pins(app: &App) {
                     eprintln!("pin reminders: {e:#}");
                 }
             }
-            // No channel configured is not a failure to retry every cycle:
-            // the badge, Home and the digest still carry the reminder.
+            // Not delivered: tried again at the next cycle.
             Err(e) => eprintln!("pin reminder for {}: {e:#}", pin.key),
         }
     }

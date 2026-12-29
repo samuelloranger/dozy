@@ -276,13 +276,15 @@ async fn decide(app: &App, c: &Container, mut u: Update, arrow: &str, mode: Mode
         },
         (_, verdict) => {
             let reason = verdict.err().unwrap_or("found on request");
+            if !app.store.keep_waiting(u.id, reason, now())? {
+                return Ok(None); // skipped or snoozed meanwhile
+            }
             // Journal the wait once per change, not on every check: the brain
             // holding for breaking changes is its decision, the rest is policy.
             if u.status != "pending" || u.reason.as_deref() != Some(reason) {
                 let actor = if matches!(reason, "breaking changes" | "no summary") { Actor::brain() } else { Actor::system() };
                 journal(app, NewDecision::new(action::WAIT, actor).update(u.id, &key).reason(reason));
             }
-            app.store.set_status(u.id, "pending", Some(reason), now())?;
             Ok(Some(format!("{key} {arrow}: waiting ({reason})")))
         }
     }

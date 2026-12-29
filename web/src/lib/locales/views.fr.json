@@ -286,7 +286,7 @@
   "decisions.reason.skip this version": "Version sautée, sans raison donnée",
   "decisions.reason.snooze expired": "Le report s’est terminé de lui-même",
   "decisions.reason.snooze expired, superseded by a newer update": "Le report s’est terminé ; une mise à jour plus récente l’avait remplacée",
-  "decisions.reason.snooze_days": "Reportée de {days} jour(s)",
+  "decisions.reason.snooze_days": "Reportée de {count} jours",
   "decisions.reason.pin_until": "Épinglé jusqu’au {date}",
   "decisions.reason.pin_expired": "L’épingle a expiré le {date}",
   "update.snooze": "Reporter",
@@ -295,7 +295,7 @@
   "update.snooze_7": "7 jours",
   "update.snooze_30": "30 jours",
   "update.snooze_running": "Report en cours…",
-  "update.toast_snooze": "Reportée de {days} jour(s). Elle réapparaîtra d’elle-même.",
+  "update.toast_snooze": "Reportée de {count} jours. Elle réapparaîtra d’elle-même.",
   "update.unsnooze": "Reproposer maintenant",
   "update.unsnooze_running": "Reproposition…",
   "update.toast_unsnooze": "Reproposée.",
@@ -337,5 +337,10 @@
   "service.pin_reason_placeholder": "Pourquoi le geler ?",
   "service.pin_confirm": "Épingler le service",
   "service.pin_preset_days": "{days} jours",
-  "service.pin_invalid_date": "Choisis une date future, à au plus {max} jours."
+  "service.pin_invalid_date": "Choisis une date future, à au plus {max} jours.",
+  "decisions.reason.snooze_days_one": "Reportée de {count} jour",
+  "update.toast_snooze_one": "Reportée de {count} jour. Elle réapparaîtra d’elle-même.",
+  "update.pinned_note": "Ce service est épinglé : retire l’épingle pour appliquer.",
+  "service.bump_pinned": "Retire l’épingle pour changer l’étiquette.",
+  "decisions.guard.pinned": "service épinglé"
 }

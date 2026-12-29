@@ -88,7 +88,7 @@
   }
 
   function snooze(days) {
-    perform('snooze', { days }, t('update.toast_snooze', { days }));
+    perform('snooze', { days }, t('update.toast_snooze', { count: days }));
   }
 
   function run(action) {
@@ -160,6 +160,9 @@
         <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('apply')}>
           {#if acting === 'apply'}{t('update.apply_running')}{:else}{t('update.apply_version')}{/if}
         </button>
+      {/if}
+      {#if data.pinned}
+        <p class="note">{t('update.pinned_note')}</p>
       {/if}
       {#if can('unsnooze')}
         <button class="btn primary" type="button" disabled={acting !== null} onclick={() => perform('unsnooze')}>

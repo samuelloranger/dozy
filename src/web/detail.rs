@@ -43,6 +43,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
             .collect::<Vec<Value>>()
     });
     let excluded = matches!(u.status.as_str(), "pending" | "held") && excluded(&app, &u).await;
+    let pinned = update::pinned(&app, &u.key)?.is_some();
     let data = json!({
         "id": u.id,
         "name": name(&u.key),
@@ -52,7 +53,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "busy": busy,
         "defer_until": u.defer_until,
         "snooze_days": update::SNOOZE_DAYS,
-        "actions": if busy { Vec::new() } else { actions(&app, &u, previous, excluded) },
+        "actions": if busy { Vec::new() } else { actions(&app, &u, previous, excluded || pinned) },
         "reason": u.reason.as_deref().map(reason),
         "last_error": u.last_error.as_deref().filter(|_| !busy).map(reason),
         "summary": u.summary,
@@ -73,6 +74,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "guards": if matches!(u.status.as_str(), "pending" | "held") { update::guards(&app, &u) } else { Vec::new() },
         "maturing_seconds": update::maturing_seconds(&app, &u),
         "hard_stops": hard_stops(&app, &u, excluded),
+        "pinned": pinned && matches!(u.status.as_str(), "pending" | "held"),
         "decisions": app.store.decisions(Some(u.id), None, None, 50)?.iter().map(super::history::decision).collect::<Vec<_>>(),
     });
     reply(&app, data)

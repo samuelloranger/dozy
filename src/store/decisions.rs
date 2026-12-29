@@ -28,7 +28,6 @@ pub mod action {
     pub const SETTINGS_CHANGE: &str = "settings_change";
     pub const FORCE: &str = "force";
     // Bypass actions (issues #3-#6) and their reversals.
-    pub const FORCE: &str = "force";
     pub const SKIP: &str = "skip";
     pub const UNSKIP: &str = "unskip";
     pub const SNOOZE: &str = "snooze";

@@ -273,9 +273,13 @@
           <p class="alert" role="alert">{bumpError}</p>
         {/if}
         <div class="btns actions">
-          <button class="btn primary" type="button" disabled={bumping} onclick={askBump}>
+          {#if data.pin}
+            <p class="note">{t('service.bump_pinned')}</p>
+          {:else}
+            <button class="btn primary" type="button" disabled={bumping} onclick={askBump}>
             {#if bumping}{t('service.bump_downloading')}{:else}{t('service.bump_to', { version: data.newer.latest })}{/if}
           </button>
+          {/if}
           {#if data.pending}
             <Link href={`/update/${data.pending.id}`} class="btn">{t('service.view_update')}</Link>
           {/if}

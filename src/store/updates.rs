@@ -97,13 +97,25 @@ impl Store {
 
     /// Where the project lives, kept so that an interrupted change can be finished or undone
     /// even if the container is gone.
-    pub fn start_applying(&self, id: i64, project: &str, now: i64) -> Result<()> {
-        self.db().execute(
-            "UPDATE updates SET status='applying', reason=NULL, last_error=NULL, decided_at=?3, project=?2 WHERE id=?1",
+    /// False when it no longer waits: skipped or snoozed while the apply was preparing.
+    pub fn start_applying(&self, id: i64, project: &str, now: i64) -> Result<bool> {
+        let claimed = self.db().execute(
+            "UPDATE updates SET status='applying', reason=NULL, last_error=NULL, decided_at=?3, project=?2
+             WHERE id=?1 AND status IN ('pending','held')",
             params![id, project, now],
         )?;
         self.changed();
-        Ok(())
+        Ok(claimed > 0)
+    }
+
+    /// Records why it waits, unless someone decided otherwise while the notes were read.
+    pub fn keep_waiting(&self, id: i64, reason: &str, now: i64) -> Result<bool> {
+        let kept = self.db().execute(
+            "UPDATE updates SET reason=?2, decided_at=?3 WHERE id=?1 AND status='pending'",
+            params![id, reason, now],
+        )?;
+        self.changed();
+        Ok(kept > 0)
     }
 
     pub fn project_of(&self, id: i64) -> Result<Option<String>> {

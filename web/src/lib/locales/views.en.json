@@ -286,7 +286,7 @@
   "decisions.reason.skip this version": "Skip this version, no reason given",
   "decisions.reason.snooze expired": "The snooze ended on its own",
   "decisions.reason.snooze expired, superseded by a newer update": "The snooze ended; a newer update had replaced it",
-  "decisions.reason.snooze_days": "Snoozed for {days} day(s)",
+  "decisions.reason.snooze_days": "Snoozed for {count} days",
   "decisions.reason.pin_until": "Pinned until {date}",
   "decisions.reason.pin_expired": "The pin expired on {date}",
   "update.snooze": "Snooze",
@@ -295,7 +295,7 @@
   "update.snooze_7": "7 days",
   "update.snooze_30": "30 days",
   "update.snooze_running": "Snoozing…",
-  "update.toast_snooze": "Snoozed for {days} day(s). It will reappear on its own.",
+  "update.toast_snooze": "Snoozed for {count} days. It will reappear on its own.",
   "update.unsnooze": "Propose again now",
   "update.unsnooze_running": "Re-offering…",
   "update.toast_unsnooze": "Proposed again.",
@@ -337,5 +337,10 @@
   "service.pin_reason_placeholder": "Why freeze it?",
   "service.pin_confirm": "Pin the service",
   "service.pin_preset_days": "{days} days",
-  "service.pin_invalid_date": "Pick a future date, at most {max} days out."
+  "service.pin_invalid_date": "Pick a future date, at most {max} days out.",
+  "decisions.reason.snooze_days_one": "Snoozed for {count} day",
+  "update.toast_snooze_one": "Snoozed for {count} day. It will reappear on its own.",
+  "update.pinned_note": "This service is pinned: unpin it to apply.",
+  "service.bump_pinned": "Unpin to change the tag.",
+  "decisions.guard.pinned": "pinned service"
 }

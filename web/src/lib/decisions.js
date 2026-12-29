@@ -79,7 +79,7 @@ export function reasonLabel(reason) {
   if (reason.startsWith('failed: ')) return t('decisions.reason.failed', { detail: reason.slice(8) });
   if (REASONS.includes(reason)) return t(`decisions.reason.${reason}`);
   const dated = parseDeferReason(reason);
-  if (dated) return t(dated.key, dated.params);
+  if (dated) return [t(dated.key, dated.params), dated.note].filter(Boolean).join(' — ');
   return reason;
 }
 

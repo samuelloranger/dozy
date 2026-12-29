@@ -7,9 +7,11 @@ describe('dated deferral reasons', () => {
   test('snooze and pin codes parse with their parameter', () => {
     expect(parseDeferReason('snooze:1d')).toEqual({
       key: 'decisions.reason.snooze_days',
-      params: { days: '1' },
+      params: { count: '1' },
     });
-    expect(parseDeferReason('snooze:30d').params.days).toBe('30');
+    expect(parseDeferReason('snooze:30d').params.count).toBe('30');
+    expect(parseDeferReason('snooze:7d — on holiday').note).toBe('on holiday');
+    expect(parseDeferReason('pin until 2027-01-27 — freeze')).toMatchObject({ params: { date: '2027-01-27' }, note: 'freeze' });
     expect(parseDeferReason('pin until 2027-01-27')).toEqual({
       key: 'decisions.reason.pin_until',
       params: { date: '2027-01-27' },

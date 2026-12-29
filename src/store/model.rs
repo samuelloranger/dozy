@@ -66,12 +66,13 @@ impl Update {
     /// The new image ran under this service. Until then `applied_at` only says when it was found.
     pub fn applied(&self) -> bool {
         !matches!(self.status.as_str(), "pending" | "held" | "snoozed" | "skipped" | "applying")
-            && !matches!(self.reason.as_deref(), Some("apply failed" | "interrupted"))
+            && !matches!(self.reason.as_deref(), Some("apply failed" | "interrupted" | "snooze expired"))
     }
 
     /// Something that happened to a running service (as opposed to waiting, or a finished job).
     pub fn happened(&self) -> bool {
         !matches!(self.status.as_str(), "pending" | "held" | "snoozed" | "skipped" | "done")
+            && self.reason.as_deref() != Some("snooze expired")
     }
 }
 
