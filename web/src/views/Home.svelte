@@ -102,13 +102,11 @@
   {#if data.check}
     <p class="note">{t('home.checked_at', { time: when(data.check.at), report: data.check.report })}</p>
   {/if}
-  <p class="lede">
-    {#if data.recent.seen === 0}
-      {t('home.recent_none')}
-    {:else}
-      {t('home.recent_count', { count: data.recent.seen })}
-    {/if}
-  </p>
+  {#if data.recent.seen === 0}
+    <p class="lede">{t('home.recent_none')}</p>
+  {:else if attentionCount > 0}
+    <p class="lede">{t('home.recent_names', { names: [...new Set(data.recent.items.map((item) => item.name))].join(', ') })}</p>
+  {/if}
 
   {#snippet attentionCard()}
     <section class="card">
@@ -231,6 +229,12 @@
         {/if}
       </section>
       {@render scheduledCard()}
+      {#if data.recent.items.length > 0}
+        <section class="card">
+          <header><h2>{t('home.recent_heading')}</h2></header>
+          <UpdateTable updates={data.recent.items} />
+        </section>
+      {/if}
       <details class="home-details">
         <summary>{t('home.all_clear_details')}</summary>
         <div class="stack">

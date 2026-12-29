@@ -1,6 +1,6 @@
 //! Backend strings: notifications, the daily digest, API errors and the offline page.
-//! One process serves one owner and changing the language restarts it (see the settings
-//! page), so the current language is process-wide, set once when the app loads.
+//! One process serves one owner, so the current language is process-wide: set when the
+//! app loads, and again when the settings page saves.
 //! Internal codes ("shutting down", "no fresh backup", ...) stay stable in the store;
 //! only what a person reads goes through this table.
 
@@ -97,15 +97,15 @@ strings! {
     digest_one_failed_title: "Dozy: 1 failure", "Dozy : 1 échec";
     digest_failed_title: "Dozy: {n} failures", "Dozy : {n} échecs";
     digest_none: "No updates since yesterday.", "Aucune mise à jour depuis hier.";
-    digest_counts: "{total} update(s): {ok} healthy, {untested} untested, {watching} under watch, {failed} failed, {waiting} waiting.", "{total} mise(s) à jour : {ok} saine(s), {untested} non testée(s), {watching} sous surveillance, {failed} en échec, {waiting} en attente.";
+    digest_counts: "Updates: {total}. Healthy: {ok}, untested: {untested}, under watch: {watching}, failed: {failed}, waiting: {waiting}.", "Mises à jour : {total}. Saines : {ok}, non testées : {untested}, sous surveillance : {watching}, en échec : {failed}, en attente : {waiting}.";
     digest_rolled_back: ", previous image restored", ", ancienne image remise";
     digest_waiting_line: "waiting ({reason})", "en attente ({reason})";
     digest_no_notes: "no notes found", "aucune note trouvée";
-    digest_more: "… and {n} more.", "… et {n} autre(s).";
-    digest_no_summary: "Summary unavailable for {n} update(s).", "Résumé indisponible pour {n} mise(s) à jour.";
+    digest_more: "… and {n} more.", "… et {n} de plus.";
+    digest_no_summary: "Updates without a summary: {n}.", "Mises à jour sans résumé : {n}.";
     digest_new_versions: "New versions (to change in the compose file): {list}", "Nouvelles versions (à changer dans le compose) : {list}";
     digest_major: " (major)", " (majeure)";
-    digest_failed_deploys: "{n} failed deployment(s).", "{n} déploiement(s) en échec.";
+    digest_failed_deploys: "Failed deployments: {n}.", "Déploiements en échec : {n}.";
 
     // API errors shown in the interface.
     api_page_unavailable: "Page unavailable. See Dozy's log.", "Page indisponible. Voir le journal de Dozy.";
@@ -124,6 +124,7 @@ strings! {
     api_secret_external: "This secret comes from the environment or a configuration file: change it there.", "Ce secret vient de l’environnement ou d’un fichier de configuration : change-le là.";
     api_address_locked: "The stored secret comes from the environment or a configuration file and would follow the new address. Remove it there first.", "Le secret vient de l’environnement ou d’un fichier de configuration et suivrait la nouvelle adresse. Retire-le là d’abord.";
     api_ntfy_token_dropped: "The address changed: the ntfy token was removed, enter it again.", "L’adresse a changé : le token ntfy a été retiré, saisis-le de nouveau.";
+    api_webhook_name: "a webhook name takes letters, digits, - _ and . only", "un nom de webhook prend seulement des lettres, des chiffres, - _ et .";
     api_ntfy_pair: "The ntfy URL and topic must be set together.", "L’URL et le topic ntfy vont ensemble.";
     check_nothing_new: "nothing new", "rien de nouveau";
     check_failed: "failed: {error}", "échec : {error}";

@@ -260,15 +260,15 @@ try {
   await send("Runtime.enable");
 
   await view("home", "/", ["La relève de ce matin", "À regarder", "demo/nginx", "2 à regarder", "Angles morts", "demo/db"]);
-  await view("updates", "/updates", ["Mises à jour", "3 résultat(s)", "Tout", "demo/nginx", "demo/worker"]);
-  await view("updates?tab=pending", "/updates?tab=pending", ["1 résultat(s)", "demo/nginx"], ["demo/db", "demo/worker"]);
+  await view("updates", "/updates", ["Mises à jour", "3 résultats", "Tout", "demo/nginx", "demo/worker"]);
+  await view("updates?tab=pending", "/updates?tab=pending", ["1 résultat", "demo/nginx"], ["demo/db", "demo/worker"]);
   check(
     "updates query selects its tab",
     (await evaluate("document.querySelector('.tabs button[aria-current=page]')?.textContent?.trim()")) === "En attente",
   );
 
   await open("/updates");
-  await waitText("3 résultat(s)");
+  await waitText("3 résultats");
   const clickedFailed = await evaluate(`(() => {
     const button = [...document.querySelectorAll('.tabs button')].find((b) => b.textContent.trim().startsWith('Échecs'));
     if (!button) return false;
@@ -337,7 +337,7 @@ try {
   await view("update detail", "/update/2", ["Ce qui change", "Corrige un bug.", "Points de contrôle", "Réussi", "demo/db"]);
   await view("pending detail", "/update/1", ["Ce qui change", "Nouvelle version avec migration.", "Appliquer cette version", "Garder en attente"]);
   await view("missing update", "/update/999", ["Impossible de charger cette page", "Mise à jour inconnue."]);
-  await view("settings", "/settings", ["Réglages", "Mises à jour", "Résumeur", "Notifications", "Enregistrer"]);
+  await view("settings", "/settings", ["Réglages", "Mises à jour", "Résumeur", "Notifications"], ["Enregistrer", "redémarre"]);
   await view("advanced settings", "/settings#advanced", ["Avancé", "dozy.toml"]);
 
   // Picking a language previews it at once; a refused save must leave the server's language alone.
@@ -569,6 +569,40 @@ try {
   );
   check("page did not reload", (await evaluate("window.__dozyNoReload")) === "kept");
   check("no JS errors during live update", errors.length === 0, errors.slice());
+
+  // Saving stays on the page, and the save button exists only while there is something to save.
+  const button = (label: string) => `[...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === '${label}')`;
+  const type = (selector: string, value: string) =>
+    evaluate(`(() => { const input = document.querySelector('${selector}'); input.value = '${value}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await open("/settings#updates");
+  await waitFor("mature field", "!!document.querySelector('#min_age')");
+  await type("#min_age", "2d");
+  await waitFor("save appears once edited", `!!(${button("Enregistrer")})`);
+  await evaluate(`${button("Annuler")}.click()`);
+  await waitFor("cancel restores and hides it", `document.querySelector('#min_age').value !== '2d' && !(${button("Enregistrer")})`);
+  await type("#min_age", "2d");
+  await waitFor("save is back", `!!(${button("Enregistrer")})`);
+  await evaluate(`${button("Enregistrer")}.click()`);
+  await waitFor("saved in place", `document.querySelector('.toast')?.textContent.includes('Enregistré') && document.querySelector('#min_age').value === '2d' && !(${button("Enregistrer")})`);
+
+  await open("/settings#webhooks");
+  await waitFor("webhooks tab", `!!(${button("Ajouter un webhook")})`);
+  await evaluate(`${button("Ajouter un webhook")}.click()`);
+  await waitFor("webhook form", "!!document.querySelector('#webhook_name')");
+  await type("#webhook_name", "site");
+  await type("#webhook_project", "demo");
+  await type("#webhook_services", "nginx");
+  await evaluate(`${button("Créer")}.click()`);
+  await waitFor("the new address and token are shown", "document.querySelector('.reveal')?.textContent.includes('/api/webhooks/trigger/site')");
+  const token: string = await evaluate("[...document.querySelectorAll('.reveal code')][1].textContent");
+  const triggered = await fetch(`${base}/api/webhooks/trigger/site`, { method: "POST", headers: { "x-dozy-token": token } });
+  check("the generated token works at once", triggered.status === 202, triggered.status);
+  await waitFor("the webhook is listed", "document.querySelector('.rows')?.textContent.includes('demo — nginx')");
+  await evaluate(`${button("Supprimer")}.click()`);
+  await waitFor("delete asks first", "!!document.querySelector('dialog')");
+  await evaluate("document.querySelector('dialog button.primary').click()");
+  await waitFor("the webhook is gone", "!document.querySelector('.rows') && !document.querySelector('.reveal')");
+  check("settings have no JS errors", errors.length === 0, errors.slice());
 
   // Offline state: kill the server and wait for the stream to report it.
   server.kill();

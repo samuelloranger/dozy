@@ -11,24 +11,26 @@ pub fn lane(app: &App, c: &Container) -> Lane {
     if c.opted_out {
         return Lane::Never;
     }
-    app.config.services.get(&c.key()).and_then(|s| s.lane).unwrap_or(app.config.default_lane)
+    app.config().services.get(&c.key()).and_then(|s| s.lane).unwrap_or(app.config().default_lane)
 }
 
 pub fn stateful(app: &App, key: &str) -> bool {
-    app.config.services.get(key).is_some_and(|s| s.backup.is_some())
+    app.config().services.get(key).is_some_and(|s| s.backup.is_some())
 }
 
 /// How long a new image waits before Dozy applies it by itself.
 fn min_age(app: &App, key: &str) -> i64 {
-    let text = app.config.services.get(key).and_then(|s| s.min_age.as_ref()).unwrap_or(&app.config.min_age);
+    let config = app.config();
+    let text = config.services.get(key).and_then(|s| s.min_age.as_ref()).unwrap_or(&config.min_age);
     crate::config::duration(text).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// A non-empty dump for this service, younger than `backup_max_age`.
 pub fn backup_fresh(app: &App, key: &str) -> bool {
-    let Some(prefix) = app.config.services.get(key).and_then(|s| s.backup.as_deref()) else { return false };
-    let Some(base) = &app.config.backup_dir else { return false };
-    let Ok(max_age) = crate::config::duration(&app.config.backup_max_age) else { return false };
+    let config = app.config();
+    let Some(prefix) = config.services.get(key).and_then(|s| s.backup.as_deref()) else { return false };
+    let Some(base) = &config.backup_dir else { return false };
+    let Ok(max_age) = crate::config::duration(&config.backup_max_age) else { return false };
     newest_within(&base.join(prefix), max_age)
 }
 

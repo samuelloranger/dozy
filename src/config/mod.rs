@@ -243,6 +243,7 @@ impl Config {
             service.probe = service.probe.take().filter(|v| !v.is_empty());
             service.notes = service.notes.take().filter(|v| !v.is_empty());
             service.backup = service.backup.take().filter(|v| !v.is_empty());
+            service.min_age = service.min_age.take().filter(|v| !v.is_empty());
         }
         config.language = normalize_language(&config.language);
         duration(&config.min_age)?;
@@ -262,13 +263,15 @@ impl Config {
         if config.backup_command.as_ref().is_some_and(|c| c.is_empty()) {
             bail!("{}", s().err_backup_command_empty);
         }
+        // Times are kept as HH:MM: "6:00" is accepted, but a time field cannot show it.
+        let clock = |at: &str| chrono::NaiveTime::parse_from_str(at, "%H:%M").map(|t| t.format("%H:%M").to_string());
         if let Some(at) = &config.update_at {
-            chrono::NaiveTime::parse_from_str(at, "%H:%M").context("update_at must be HH:MM")?;
+            config.update_at = Some(clock(at).context("update_at must be HH:MM")?);
         }
         if config.services.values().any(|s| s.backup.is_some()) && config.backup_dir.is_none() {
             bail!("{}", s().err_backup_dir_missing);
         }
-        chrono::NaiveTime::parse_from_str(&config.digest_at, "%H:%M").context("digest_at must be HH:MM")?;
+        config.digest_at = clock(&config.digest_at).context("digest_at must be HH:MM")?;
         Ok(config)
     }
 

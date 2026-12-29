@@ -13,7 +13,7 @@ use std::io::Read;
 use std::sync::{Arc, OnceLock};
 
 pub(super) async fn require_login(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
-    if !through_proxy(app.config.auth_header.as_deref(), app.proxy_secret.as_deref(), request.headers()) {
+    if !through_proxy(app.config().auth_header.as_deref(), app.proxy_secret.as_deref(), request.headers()) {
         return (StatusCode::UNAUTHORIZED, s().api_login_proxy).into_response();
     }
     next.run(request).await
@@ -65,7 +65,7 @@ pub(super) fn hex(bytes: &[u8]) -> String {
 /// login header carries one, plain "human" otherwise. Never the proxy secret.
 pub(super) fn actor(app: &App, headers: &HeaderMap) -> Actor {
     let name = app
-        .config
+        .config()
         .auth_header
         .as_deref()
         // Such a header carries the credential itself, not a name.

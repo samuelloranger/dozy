@@ -62,8 +62,12 @@ fn by_key(containers: Vec<Container>) -> BTreeMap<String, Container> {
     map
 }
 
+async fn project_containers(project: &str) -> Result<BTreeMap<String, Container>> {
+    Ok(by_key(docker::project_containers(project).await?))
+}
+
 async fn containers(app: &App) -> Result<BTreeMap<String, Container>> {
-    Ok(by_key(docker::containers(&app.config.stacks_dir).await?))
+    Ok(by_key(docker::containers(&app.config().stacks_dir).await?))
 }
 
 fn stopping(app: &App) -> bool {

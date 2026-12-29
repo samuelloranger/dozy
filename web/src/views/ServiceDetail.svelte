@@ -1,11 +1,13 @@
 <script>
   import { onMount } from 'svelte';
-  import { apiGet, apiPost, app, navigate, setSaved, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
+  import { apiGet, apiPost, app, navigate, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
   import { word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Link from '../lib/Link.svelte';
+  import SaveBar from '../lib/SaveBar.svelte';
+  import Toggle from '../lib/Toggle.svelte';
   import Loading from '../lib/Loading.svelte';
   import Pill from '../lib/Pill.svelte';
 
@@ -31,6 +33,7 @@
   let bumpDialog = $state(null);
   let formError = $state('');
   let formLoaded = false;
+  let snapshot = $state(null);
   let form = $state({ lane: 'ask', probe: '', notes: '', min_age: '', ignore: 'no', backup: '' });
   let requestId = 0;
 
@@ -47,7 +50,7 @@
         waitingForCheck = false;
         toast(t('service.check_done'));
       }
-      if (!formLoaded) {
+      if (!formLoaded || JSON.stringify(form) === snapshot) {
         form.lane = json.settings.lane;
         form.probe = json.settings.probe;
         form.notes = json.settings.notes;
@@ -55,6 +58,7 @@
         form.ignore = json.settings.ignore ?? 'no';
         form.backup = json.settings.backup ?? '';
         formLoaded = true;
+        snapshot = JSON.stringify(form);
       }
     } catch (e) {
       if (current !== requestId) return;
@@ -121,6 +125,11 @@
     }
   }
 
+  function revert() {
+    Object.assign(form, JSON.parse(snapshot));
+    formError = '';
+  }
+
   async function save(event) {
     event.preventDefault();
     if (saving) return;
@@ -135,7 +144,9 @@
         ignore: form.ignore,
         backup: form.backup,
       });
-      setSaved(result?.note ?? '', pageBase);
+      toast(result?.note || t('common.saved.title'));
+      formLoaded = false;
+      await load();
     } catch (e) {
       formError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -242,10 +253,7 @@
         </div>
         <div class="f">
           <label for="ignore">{t('service.ignore_label')}</label>
-          <select id="ignore" name="ignore" bind:value={form.ignore}>
-            <option value="no">{t('service.ignore_no')}</option>
-            <option value="yes">{t('service.ignore_yes')}</option>
-          </select>
+          <Toggle id="ignore" bind:value={form.ignore} />
         </div>
         <div class="f">
           <label for="backup">{t('service.backup_label')}</label>
@@ -255,9 +263,7 @@
         {#if formError}
           <p class="alert" role="alert">{formError}</p>
         {/if}
-        <button class="btn" type="submit" disabled={saving}>
-          {#if saving}{t('service.saving')}{:else}{t('service.save')}{/if}
-        </button>
+        <SaveBar dirty={snapshot !== null && JSON.stringify(form) !== snapshot} {saving} onrevert={revert} />
       </form>
     </section>
 

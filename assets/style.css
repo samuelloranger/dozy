@@ -97,6 +97,7 @@ th{font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:0 1
 td{padding:0 12px 0 0;height:48px;border-top:1px solid var(--rule);vertical-align:middle}
 th:last-child,td:last-child{padding-right:0}
 td .sub{display:block;color:var(--muted);font-size:12px}
+td.remarks .pill{margin:2px 6px 2px 0}
 td b{font-weight:500}
 tr[data-open]{cursor:pointer}
 .tabs{display:flex;gap:20px;border-bottom:1px solid var(--border);margin:20px 0 16px;overflow-x:auto}
@@ -194,6 +195,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .alert{margin-top:12px;background:var(--neg-bg);color:var(--neg-ink);border-radius:8px;padding:10px 14px}
 .logs{max-height:28rem;overflow:auto}
 form{margin:0}form.more{margin-top:12px}
+.f>.pill{justify-self:start}
+input.switch{appearance:none;justify-self:start;width:40px;height:24px;margin:0;border-radius:99px;border:1px solid var(--control);background:var(--raised);position:relative;cursor:pointer;transition:background-color .15s}
+input.switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .15s cubic-bezier(.23,1,.32,1)}
+input.switch:checked{background:var(--primary);border-color:var(--primary)}
+input.switch:checked::after{transform:translateX(16px);background:var(--on-primary)}
+input.switch:disabled{opacity:.5;cursor:default}
+@media (max-width:700px){.f input.switch{width:40px;height:24px}}
+.rows{list-style:none;margin:0 0 12px;padding:0}
+.rows li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding:10px 0;border-top:1px solid var(--rule)}
+.rows li:first-child{border-top:0}
+.rows li>div:first-child{display:grid;min-width:0;overflow-wrap:anywhere}
+.reveal{border:1px solid var(--accent);border-radius:8px;padding:16px;margin-bottom:16px;display:grid;gap:12px;justify-items:start}
+.reveal .copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;width:100%}
+.reveal .copy span{grid-column:1/-1;color:var(--muted);font-size:12px}
+.reveal code{overflow-wrap:anywhere;user-select:all}
 .btn[disabled]{opacity:.5;cursor:default}
 main.sheet h1+.lede{margin-bottom:0}
 @media (max-width:700px){.f input,.f select,.find input{height:44px;font-size:16px}}
@@ -284,4 +300,8 @@ body{-webkit-tap-highlight-color:transparent}
   .kpis dd{font-size:22px}
   .kpis div{padding:10px 14px}
   .all-clear{padding:28px 16px}
+}
+@media (max-width:700px){
+  td.remarks:empty,td .sub.image{display:none}
+  .list-controls label{flex:1 1 140px}
 }

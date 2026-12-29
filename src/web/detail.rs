@@ -18,7 +18,8 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
     let Some(u) = app.store.update(id)? else {
         return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_update));
     };
-    let offsets = app.config.checkpoint_seconds()?;
+    let config = app.config();
+    let offsets = config.checkpoint_seconds()?;
     let previous = docker::image(&u.from_image).await.is_ok();
     let done = app.store.checkpoints(u.id)?;
     let busy = app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).contains(&u.id);
@@ -30,7 +31,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
             .map(|(position, offset)| {
                 let found = done.iter().find(|c| c.position == position as i64);
                 json!({
-                    "label": app.config.checkpoints[position],
+                    "label": config.checkpoints[position],
                     "at": found.map_or(u.applied_at + offset, |c| c.at),
                     "result": found.map(|c| &c.result),
                     "restarts": found.and_then(|c| c.restarts),
@@ -52,7 +53,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "summary": u.summary,
         "risk": u.risk,
         "brain_error": u.brain_error,
-        "no_summarizer": app.brain.backend == Backend::None,
+        "no_summarizer": app.brain().backend == Backend::None,
         "notes_kind": u.notes_kind,
         "notes_url": u.notes_url.as_deref().filter(|l| l.starts_with("https://")),
         "has_notes_url": u.notes_url.is_some(),
@@ -74,7 +75,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
 
 /// The actions that fit the state of the update.
 fn actions(app: &App, u: &Update, previous: bool) -> Vec<&'static str> {
-    let stale = app.config.backup_command.is_some()
+    let stale = app.config().backup_command.is_some()
         && update::stateful(app, &u.key)
         && !update::backup_fresh(app, &u.key);
     let excluded = hard_stops(app, u).contains(&"excluded lane");
@@ -94,7 +95,7 @@ fn hard_stops(app: &App, u: &Update) -> Vec<&'static str> {
     if update::stateful(app, &u.key) && !update::backup_fresh(app, &u.key) {
         stops.push("no fresh backup");
     }
-    let configured = app.config.services.get(&u.key).and_then(|s| s.lane).unwrap_or(app.config.default_lane);
+    let configured = app.config().services.get(&u.key).and_then(|s| s.lane).unwrap_or(app.config().default_lane);
     if configured == crate::policy::Lane::Never {
         stops.push("excluded lane");
     }
@@ -171,7 +172,7 @@ pub(super) async fn force(
     let actor = actor(&app, &headers);
     let reason = body.and_then(|Json(b)| b.reason);
     let stale = app.store.update(id)?.is_some_and(|u| {
-        app.config.backup_command.is_some() && update::stateful(&app, &u.key) && !update::backup_fresh(&app, &u.key)
+        app.config().backup_command.is_some() && update::stateful(&app, &u.key) && !update::backup_fresh(&app, &u.key)
     });
     if stale {
         update::back_up_and_force(app, id, actor, Some(reason));

@@ -39,7 +39,8 @@ async fn back_up_then_apply(app: &App, id: i64, actor: Actor, force_reason: Opti
     // One backup at a time: whoever waited may find the dump already made.
     let _one = app.backup_run.lock().await;
     if !backup_fresh(app, &u.key) {
-        let Some(command) = app.config.backup_command.as_deref() else {
+        let config = app.config();
+        let Some(command) = config.backup_command.as_deref() else {
             let e = anyhow!("{}", s().err_no_backup_command);
             super::not_applied(app, id, actor, &e)?;
             return Err(e);

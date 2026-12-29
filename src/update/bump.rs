@@ -27,9 +27,9 @@ pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: O
     }
     let key = format!("{project}/{service}");
     let _one = app.bumping.lock().await;
-    let found = docker::containers(&app.config.stacks_dir).await?;
+    let found = docker::containers(&app.config().stacks_dir).await?;
     let c = found.into_iter().find(|c| c.key() == key).ok_or_else(|| anyhow!("{}", s().err_service_not_in_docker))?;
-    if app.config.services.get(&key).is_some_and(|s| s.ignore) {
+    if app.config().services.get(&key).is_some_and(|s| s.ignore) {
         bail!("{}", s().err_service_ignored);
     }
     if lane(app, &c) == Lane::Never {

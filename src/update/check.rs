@@ -37,7 +37,7 @@ pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String
         bail!("{}", fill(s().err_no_service, &[("key", key.to_string())]));
     }
     let deployed: HashSet<String> = app
-        .config
+        .config()
         .webhooks
         .iter()
         .flat_map(|w| w.services.iter().map(move |s| format!("{}/{s}", w.project)))
@@ -50,7 +50,7 @@ pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String
         if stopping(app) {
             break;
         }
-        let ignored = app.config.services.get(key).is_some_and(|s| s.ignore);
+        let ignored = app.config().services.get(key).is_some_and(|s| s.ignore);
         // Pinned by digest, or started from a bare image id: nothing can move.
         let pinned = c.image_ref.contains('@') || c.image_ref.starts_with("sha256:");
         if only.is_some_and(|k| k != key) || c.state != "running" || ignored || pinned || deployed.contains(key) {
@@ -83,7 +83,7 @@ async fn catch_up(
     only: Option<&str>,
     report: &mut Vec<String>,
 ) {
-    for hook in &app.config.webhooks {
+    for hook in &app.config().webhooks {
         if stopping(app) {
             break;
         }

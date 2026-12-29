@@ -10,7 +10,7 @@ use anyhow::{Context, Result, anyhow, bail};
 
 /// Puts the previous image back and never proposes the faulty one again.
 pub async fn rollback(app: &App, id: i64, reason: &str, actor: Actor) -> Result<()> {
-    let _lock = lock(&app.config.data_dir).await?;
+    let _lock = lock(&app.config().data_dir).await?;
     let result = rollback_locked(app, id, reason, actor).await;
     if let Err(e) = &result {
         app.store.set_error(id, &format!("{e:#}"))?;
@@ -70,7 +70,7 @@ async fn restart_now(app: &App, key: &str, actor: Actor) -> Result<()> {
     if stopping(app) {
         bail!("shutting down");
     }
-    let _lock = lock(&app.config.data_dir).await?;
+    let _lock = lock(&app.config().data_dir).await?;
     let containers = containers(app).await?;
     let c = containers.get(key).ok_or_else(|| anyhow!("{}", fill(s().err_no_service, &[("key", key.to_string())])))?;
     let project = Project::from(c);

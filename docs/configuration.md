@@ -3,7 +3,8 @@
 Almost everything is adjustable in the Settings page and stored in Dozy's database
 (`dozy.db` in the data directory). A fresh install needs no configuration file at all:
 Dozy starts on `127.0.0.1:7430`, watches nothing, and waits for you to set the stacks
-directory in Settings. Saving settings restarts Dozy.
+directory in Settings. Saved settings apply right away, without a restart; an edit to the
+listen address, data directory or proxy settings in `dozy.toml` needs one.
 
 Only bootstrap stays in `dozy.toml` / `brain.toml` (read from `~/.config/dozy/` by
 default; set `DOZY_CONFIG` or pass `--config /path/to/dozy.toml`): the listen address,

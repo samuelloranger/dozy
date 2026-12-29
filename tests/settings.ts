@@ -1,5 +1,5 @@
 // Saving settings, against the real binary and without Docker: what is refused,
-// what is written, where secrets go, and what survives a restart.
+// what is written, where secrets go, what applies at once and what survives a restart.
 // Usage: cargo build && bun tests/settings.ts
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,7 +46,11 @@ async function stop(dozy: Dozy) {
   await dozy.server?.exited;
 }
 
-// A save that is accepted restarts Dozy: wait for the exit, then start it again.
+async function restart(dozy: Dozy) {
+  await stop(dozy);
+  await start(dozy);
+}
+
 async function save(dozy: Dozy, form: "general" | "brain", body: Record<string, string>) {
   const csrf = (await read()).shell.csrf;
   const response = await fetch(url(`/api/settings/${form}`), {
@@ -55,11 +59,6 @@ async function save(dozy: Dozy, form: "general" | "brain", body: Record<string, 
     body: JSON.stringify(body),
   });
   const reply: any = await response.json();
-  if (response.ok) {
-    const exited = await Promise.race([dozy.server!.exited.then(() => true), Bun.sleep(30_000).then(() => false)]);
-    if (!exited) throw new Error("Dozy did not stop to apply the settings");
-    await start(dozy);
-  }
   return { status: response.status, ...reply };
 }
 
@@ -97,6 +96,28 @@ try {
     check("a url without a topic is refused", reply.status === 422, reply);
   });
 
+  // Saves apply in the running process, one at a time.
+  await scenario({}, () => {}, async (dozy) => {
+    const pid = dozy.server!.pid;
+    const csrf = (await read()).shell.csrf;
+    const post = (path: string, body: Record<string, string>) =>
+      fetch(url(path), { method: "POST", headers: { "content-type": "application/json", "x-dozy-csrf": csrf }, body: JSON.stringify(body) });
+    await post("/api/settings/updates", { update_at: "", digest_at: "08:15", default_lane: "ask", min_age: "0s", auto_rollback: "no", language: "fr" });
+    let settings = await read();
+    check("a saved setting applies at once", settings.updates.digest_at === "08:15" && settings.shell.language === "fr", settings.updates);
+
+    const hooks = ["a", "b", "c", "d", "e"];
+    await Promise.all(hooks.map((name) => post("/api/settings/general", { webhook_name: name, webhook_project: "p", webhook_services: "s", webhook_token: `token-${name}` })));
+    settings = await read();
+    const refused = await Promise.all(["..", "a/b"].map((name) => post("/api/settings/general", { webhook_name: name, webhook_project: "p", webhook_services: "s", webhook_token: "t" })));
+    check("a name that does not fit an address is refused", refused.every((r) => r.status === 422), refused.map((r) => r.status));
+    await post("/api/settings/updates", { update_at: "6:00", digest_at: "7:05", default_lane: "ask", min_age: "0s", auto_rollback: "no" });
+    const times = (await read()).updates;
+    check("a one-digit hour reads back as HH:MM", times.update_at === "06:00" && times.digest_at === "07:05", times);
+    check("saves sent together all survive", settings.general.webhooks.length === hooks.length, settings.general.webhooks);
+    check("in the same process", dozy.server!.exitCode === null && dozy.server!.pid === pid);
+  });
+
   // The old summarizer key moves under secrets/, beside the only master key.
   await scenario({}, (dozy) => {
     writeFileSync(join(dozy.data, "llm.key"), "llm-secret\n");
@@ -107,7 +128,10 @@ try {
     check("with one master key", existsSync(join(dozy.data, "secrets/master.key")) && !existsSync(join(dozy.data, "master.key")));
     await save(dozy, "brain", { backend: "openai", model: "m", base_url: "http://two" });
     const brain = (await read()).brain;
-    check("a new address drops the key, restart included", brain.base_url === "http://two" && !brain.key_set, brain);
+    check("a new address drops the key", brain.base_url === "http://two" && !brain.key_set, brain);
+    await restart(dozy);
+    const after = (await read()).brain;
+    check("and a restart does not bring it back", after.base_url === "http://two" && !after.key_set, after);
   });
 
   // A key named by a file or a variable never follows a new address.

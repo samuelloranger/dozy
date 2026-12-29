@@ -13,12 +13,12 @@ const AGAIN_AFTER: i64 = 86400;
 /// Verifies the services that are new, changed image or were last looked at a day ago.
 /// `force` looks at all of them again, or only at `only`.
 pub async fn revalidate(app: &App, only: Option<&str>, force: bool) -> Result<()> {
-    let token = app.config.github.token.read().unwrap_or_else(|e| {
+    let token = app.config().github.token.read().unwrap_or_else(|e| {
         eprintln!("GitHub token: {e:#}");
         None
     });
     let mut built: HashMap<String, HashSet<String>> = HashMap::new();
-    for c in docker::containers(&app.config.stacks_dir).await? {
+    for c in docker::containers(&app.config().stacks_dir).await? {
         if app.stopping.load(Ordering::SeqCst) {
             break;
         }

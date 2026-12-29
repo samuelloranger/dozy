@@ -75,6 +75,14 @@ pub async fn containers(stacks_dir: &Path) -> Result<Vec<Container>> {
     }
 }
 
+/// What runs of one project, wherever it lives: a change in progress must not turn blind
+/// because the stacks directory was edited meanwhile.
+pub async fn project_containers(project: &str) -> Result<Vec<Container>> {
+    let mut all = containers(Path::new("/")).await?;
+    all.retain(|c| c.project == project);
+    Ok(all)
+}
+
 async fn list(stacks_dir: &Path) -> Result<Vec<Container>> {
     // One-off jobs without a compose label come and go all the time: do not even ask about them.
     let ids = stdout(&["ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project"]).await?;

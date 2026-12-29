@@ -19,14 +19,21 @@ pub(super) fn field<'a>(form: &'a HashMap<String, String>, name: &str) -> &'a st
     form.get(name).map_or("", |v| v.trim())
 }
 
-/// Settings are read at start: finish what is in progress, exit, and let systemd start again.
-pub(super) fn saved(app: &Arc<App>, note: &str) -> Response {
+/// Applies a stored change in place.
+pub(super) fn saved(app: &App, note: &str) -> Response {
+    match app.reload() {
+        Ok(()) => Json(json!({ "note": note })).into_response(),
+        Err(e) => invalid(&format!("{e:#}")),
+    }
+}
+
+/// A new binary only runs once the service manager starts it again.
+fn restart_soon(app: &Arc<App>) {
     let app = app.clone();
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        app.reload.notify_one();
+        app.restart.notify_one();
     });
-    Json(json!({ "note": note })).into_response()
 }
 
 fn invalid(message: &str) -> Response {
@@ -45,8 +52,7 @@ fn stored_overlay(app: &App, key: &str) -> anyhow::Result<toml::Table> {
 }
 
 /// Validates a settings-page change against the whole configuration, then
-/// persists it as the database overlay. Saving restarts Dozy (see `saved`),
-/// so every field here is restart-required by construction.
+/// persists it as the database overlay. `saved` then applies it.
 pub(super) fn save_config_change(app: &App, change: toml::Table, actor: crate::store::Actor) -> Result<(), String> {
     let before = stored_overlay(app, "config_overlay").map_err(|e| format!("{e:#}"))?;
     let after = checked_overlay(app, change)?;
@@ -99,7 +105,7 @@ fn checked_overlay(app: &App, mut change: toml::Table) -> Result<toml::Table, St
     // Environment-managed fields are shown disabled; never bake their
     // current (environment) values into the database overlay, or removing
     // the variable would keep the override forever.
-    for field in &app.config.managed_env {
+    for field in &app.config().managed_env {
         match field.as_str() {
             "ntfy_url" | "ntfy_topic" | "ntfy_token" => {
                 if let Some(toml::Value::Table(ntfy)) = change.get_mut("ntfy") {
@@ -124,11 +130,20 @@ fn checked_overlay(app: &App, mut change: toml::Table) -> Result<toml::Table, St
 
 fn secret_status(secret: &crate::config::Secret) -> serde_json::Value {
     // Presence and source only: a secret value is never rendered back.
-    json!({ "set": secret.is_set(), "managed": secret.managed_externally() })
+    let source = if secret.token_env.is_some() {
+        "env"
+    } else if secret.env_file.is_some() {
+        "file"
+    } else if secret.token_command.is_some() {
+        "command"
+    } else {
+        "page"
+    };
+    json!({ "set": secret.is_set(), "managed": secret.managed_externally(), "source": source })
 }
 
 pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
-    let brain = &app.brain;
+    let brain = &app.brain();
     let backend = match brain.backend {
         Backend::None => "none",
         Backend::Openai => "openai",
@@ -136,17 +151,17 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
     };
     let data = json!({
         "updates": {
-            "update_at": app.config.update_at.as_deref().unwrap_or(""),
-            "default_lane": match app.config.default_lane {
+            "update_at": app.config().update_at.as_deref().unwrap_or(""),
+            "default_lane": match app.config().default_lane {
                 crate::policy::Lane::Auto => "auto",
                 crate::policy::Lane::Ask => "ask",
                 crate::policy::Lane::Never => "never",
             },
-            "min_age": app.config.min_age,
-            "auto_rollback": if app.config.auto_rollback { "yes" } else { "no" },
-            "digest_at": app.config.digest_at,
-            "language": app.config.language,
-            "self_update_check": if app.config.self_update_check { "yes" } else { "no" },
+            "min_age": app.config().min_age,
+            "auto_rollback": if app.config().auto_rollback { "yes" } else { "no" },
+            "digest_at": app.config().digest_at,
+            "language": app.config().language,
+            "self_update_check": if app.config().self_update_check { "yes" } else { "no" },
         },
         "self_update": {
             "current": crate::version::CURRENT,
@@ -163,36 +178,36 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
             "key_managed": brain.key_managed_externally(),
         },
         "general": {
-            "stacks_dir": app.config.stacks_dir.display().to_string(),
-            "public_url": app.config.public_url.as_deref().unwrap_or(""),
-            "interval": app.config.interval,
-            "checkpoints": app.config.checkpoints.join(", "),
-            "heartbeat_url": app.config.heartbeat_url.as_deref().unwrap_or(""),
-            "backup_dir": app.config.backup_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
-            "backup_max_age": app.config.backup_max_age,
-            "ntfy_url": app.config.ntfy.as_ref().map(|n| n.url.as_str()).unwrap_or(""),
-            "ntfy_topic": app.config.ntfy.as_ref().map(|n| n.topic.as_str()).unwrap_or(""),
-            "ntfy_token": app.config.ntfy.as_ref().map(|n| secret_status(&n.token)).unwrap_or_else(|| json!({"set": false, "managed": false})),
-            "github_token": secret_status(&app.config.github.token),
-            "webhooks": app.config.webhooks.iter().map(|w| json!({
+            "stacks_dir": app.config().stacks_dir.display().to_string(),
+            "public_url": app.config().public_url.as_deref().unwrap_or(""),
+            "interval": app.config().interval,
+            "checkpoints": app.config().checkpoints.join(", "),
+            "heartbeat_url": app.config().heartbeat_url.as_deref().unwrap_or(""),
+            "backup_dir": app.config().backup_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+            "backup_max_age": app.config().backup_max_age,
+            "ntfy_url": app.config().ntfy.as_ref().map(|n| n.url.as_str()).unwrap_or(""),
+            "ntfy_topic": app.config().ntfy.as_ref().map(|n| n.topic.as_str()).unwrap_or(""),
+            "ntfy_token": app.config().ntfy.as_ref().map(|n| secret_status(&n.token)).unwrap_or_else(|| json!({"set": false, "managed": false})),
+            "github_token": secret_status(&app.config().github.token),
+            "webhooks": app.config().webhooks.iter().map(|w| json!({
                 "name": w.name, "project": w.project, "services": w.services.join(", "),
             })).collect::<Vec<_>>(),
         },
-        "managed_env": app.config.managed_env,
-        "brain_managed_env": app.brain.managed_env,
+        "managed_env": app.config().managed_env,
+        "brain_managed_env": app.brain().managed_env,
         "bootstrap": {
-            "listen": app.config.listen,
-            "data_dir": app.config.data_dir.display().to_string(),
-            "auth_header": app.config.auth_header.as_deref().unwrap_or(""),
-            "proxy_secret_set": app.config.proxy_secret.as_ref().is_some_and(|s| s.is_set()),
-            "backup_command_set": app.config.backup_command.is_some(),
-            "opencode_bin": app.brain.opencode_bin.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
-            "opencode_data_dir": app.brain.opencode_data_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+            "listen": app.config().listen,
+            "data_dir": app.config().data_dir.display().to_string(),
+            "auth_header": app.config().auth_header.as_deref().unwrap_or(""),
+            "proxy_secret_set": app.config().proxy_secret.as_ref().is_some_and(|s| s.is_set()),
+            "backup_command_set": app.config().backup_command.is_some(),
+            "opencode_bin": app.brain().opencode_bin.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+            "opencode_data_dir": app.brain().opencode_data_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
             "config_path": app.config_path.display().to_string(),
         },
-        "checkpoints": app.config.checkpoints.join(", "),
-        "ntfy_topic": app.config.ntfy.as_ref().map(|n| &n.topic),
-        "backup_max_age": app.config.backup_max_age,
+        "checkpoints": app.config().checkpoints.join(", "),
+        "ntfy_topic": app.config().ntfy.as_ref().map(|n| &n.topic),
+        "backup_max_age": app.config().backup_max_age,
         "checked_at": app.store.meta("checked_at")?.and_then(|v| v.parse::<i64>().ok()),
     });
     reply(&app, data)
@@ -217,6 +232,7 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
         pairs.push(("self_update_check", toml::Value::from(field(&form, "self_update_check") == "yes")));
     }
     let change = table(pairs);
+    let _saving = app.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match save_config_change(&app, change, actor(&app, &headers)) {
         Ok(()) => saved(&app, ""),
         Err(e) => invalid(&e),
@@ -226,7 +242,7 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
 
 /// Where a token rotated in the page is stored, encrypted.
 fn secret_path(app: &App, name: &str) -> std::path::PathBuf {
-    app.config.data_dir.join("secrets").join(name)
+    app.config().data_dir.join("secrets").join(name)
 }
 
 fn token_file(path: &std::path::Path) -> toml::Value {
@@ -243,6 +259,7 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(no) = refused(&headers) {
         return Ok(no);
     }
+    let _saving = app.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut pairs = Vec::new();
     for key in ["stacks_dir", "public_url", "interval", "heartbeat_url", "backup_dir", "backup_max_age"] {
         if form.contains_key(key) {
@@ -260,20 +277,20 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     if form.contains_key("ntfy_url") {
         let url = field(&form, "ntfy_url");
         let topic = field(&form, "ntfy_topic");
-        let from_env = |name: &str| app.config.managed_env.iter().any(|f| f == name);
+        let from_env = |name: &str| app.config().managed_env.iter().any(|f| f == name);
         let env = from_env("ntfy_url") || from_env("ntfy_topic");
         if !env && url.is_empty() != topic.is_empty() {
             return Ok(invalid(s().api_ntfy_pair));
         }
         // Turning ntfy off does not forget where the token used to go.
-        let previous = match &app.config.ntfy {
+        let previous = match &app.config().ntfy {
             Some(ntfy) => Some(ntfy.url.clone()),
             None => app.store.meta("ntfy_bound_url")?,
         };
         let moved = !from_env("ntfy_url")
             && !url.is_empty()
             && previous.as_deref().is_some_and(|p| !p.is_empty() && p.trim_end_matches('/') != url.trim_end_matches('/'));
-        let external = app.config.ntfy.as_ref().is_some_and(|n| n.token.managed_externally())
+        let external = app.config().ntfy.as_ref().is_some_and(|n| n.token.managed_externally())
             || config::Config::external_ntfy_token(&app.config_path)?;
         let token = field(&form, "ntfy_token");
         let mut ntfy = vec![("url", toml::Value::from(url)), ("topic", toml::Value::from(topic))];
@@ -291,7 +308,7 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
             secrets.push((path, token.to_string()));
         } else if moved && external {
             return Ok(invalid(s().api_address_locked));
-        } else if moved && app.config.ntfy.as_ref().is_some_and(|n| n.token.token_file.is_some()) {
+        } else if moved && app.config().ntfy.as_ref().is_some_and(|n| n.token.token_file.is_some()) {
             // Whoever can reach this page must not be able to send the stored token somewhere else.
             ntfy.push(("token_file", toml::Value::from("")));
             forget_ntfy_token = true;
@@ -301,7 +318,7 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     }
     let token = field(&form, "github_token");
     if !token.is_empty() {
-        if app.config.github.token.managed_externally() {
+        if app.config().github.token.managed_externally() {
             return Ok(invalid(s().api_secret_external));
         }
         let path = secret_path(&app, "github.token");
@@ -312,9 +329,15 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     // token is stored; an empty token keeps the existing digest.
     let hook_name = field(&form, "webhook_name");
     if !hook_name.is_empty() {
+        // A new name ends up in its address; older ones stay editable and removable.
+        let new = app.config().webhooks.iter().all(|w| w.name != hook_name);
+        let dots = matches!(hook_name, "." | ".."); // normalised away in an address
+        if new && (dots || !hook_name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))) {
+            return Ok(invalid(s().api_webhook_name));
+        }
         use sha2::{Digest, Sha256};
         let mut hooks: Vec<toml::Value> = app
-            .config
+            .config()
             .webhooks
             .iter()
             .filter(|w| w.name != hook_name)
@@ -330,7 +353,7 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
         if field(&form, "webhook_remove") != "yes" {
             let token = field(&form, "webhook_token");
             let digest = if token.is_empty() {
-                match app.config.webhooks.iter().find(|w| w.name == hook_name) {
+                match app.config().webhooks.iter().find(|w| w.name == hook_name) {
                     Some(existing) => existing.token_sha256.clone(),
                     None => return Ok(invalid("a new webhook needs a token")),
                 }
@@ -383,7 +406,8 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
     if let Some(no) = refused(&headers) {
         return Ok(no);
     }
-    let mut next: Brain = app.brain.clone();
+    let _saving = app.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut next: Brain = (*app.brain()).clone();
     next.backend = match field(&form, "backend") {
         "openai" => Backend::Openai,
         "opencode" => Backend::Opencode,
@@ -436,9 +460,9 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
         overlay.remove("api_key_env");
         // Same rule as config: do not bake environment values into the
         // overlay; keep whatever the database already had for those fields.
-        if !app.brain.managed_env.is_empty() {
+        if !app.brain().managed_env.is_empty() {
             let existing = stored_overlay(&app, "brain_overlay").map_err(|e| format!("{e:#}"))?;
-            for field in &app.brain.managed_env {
+            for field in &app.brain().managed_env {
                 let key = if field == "api_key" { "api_key_file" } else { field.as_str() };
                 match existing.get(key) {
                     Some(value) => {
@@ -478,7 +502,7 @@ pub(super) async fn test_brain(State(app): State<Arc<App>>, headers: HeaderMap) 
     let request = brain::Request { service: "exemple", from: "1.0.0", to: "2.0.0", notes: brain::TEST_NOTES };
     let _one = app.summarizing.lock().await;
     let started = std::time::Instant::now();
-    let outcome = brain::assess(&app.brain, &app.http, &app.store, &app.config.data_dir, &app.config.language, &request).await;
+    let outcome = brain::assess(&app.brain(), &app.http, &app.store, &app.config().data_dir, &app.config().language, &request).await;
     Json(match outcome {
         Ok(a) => json!({
             "seconds": started.elapsed().as_secs_f64(),
@@ -495,7 +519,7 @@ fn github_token(app: &App) -> Option<String> {
     // DOZY_GITHUB_TOKEN / GITHUB_TOKEN are folded into the config as an
     // environment source (and badged in the page), so this reads every path:
     // UI-rotated encrypted file, file, env file, command, environment.
-    app.config.github.token.read().ok().flatten()
+    app.config().github.token.read().ok().flatten()
 }
 
 /// Records what the latest release is, without installing anything.
@@ -542,7 +566,7 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
         }
     };
     if std::env::var_os("INVOCATION_ID").is_some() {
-        if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config.listen, &available.tag, &app.config.language) {
+        if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config().listen, &available.tag, &app.config().language) {
             // No verifier, no blind restart: put the previous binary back and
             // keep running it. The recorded tag stays, so the banner remains.
             let _ = crate::self_update::rollback_binary();
@@ -550,7 +574,8 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
         }
         record();
         let _ = app.store.set_meta("self_update_available", "");
-        saved(&app, s().api_self_update_restarting)
+        restart_soon(&app);
+        Json(json!({ "note": s().api_self_update_restarting })).into_response()
     } else {
         record();
         let _ = app.store.set_meta("self_update_available", "");

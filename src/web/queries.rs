@@ -43,7 +43,7 @@ pub(super) fn needs_attention(updates: &[Update], at: i64) -> Vec<&Update> {
 }
 
 pub(super) fn source_of(app: &App, service: &Known) -> Option<String> {
-    let configured = app.config.services.get(&service.key).and_then(|s| s.notes.clone());
+    let configured = app.config().services.get(&service.key).and_then(|s| s.notes.clone());
     if let Some(configured) = configured {
         return notes::repo_slug(&configured);
     }
@@ -60,7 +60,7 @@ pub(super) fn lacks_notes(app: &App, service: &Known) -> bool {
 }
 
 pub(super) fn has_proof(app: &App, service: &Known) -> bool {
-    !service.health.is_empty() || app.config.services.get(&service.key).is_some_and(|s| s.probe.is_some())
+    !service.health.is_empty() || app.config().services.get(&service.key).is_some_and(|s| s.probe.is_some())
 }
 
 /// Dozy cannot judge this one well: no proof of health, or no release notes.
