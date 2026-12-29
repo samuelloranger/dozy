@@ -375,5 +375,5 @@
   "risk.reason.rebuild": "Image rebuild, same application version",
   "risk.reason.ai_high_risk": "The summarizer rates it high risk",
   "risk.reason.ai_breaking_quote": "The summarizer quoted a breaking change",
-  "risk.reason.ai_low_risk": "The summarizer rates it low risk"
+  "update.risk_pending_text": "Risk unknown: the notes have not been read yet."
 }

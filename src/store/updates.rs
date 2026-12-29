@@ -255,7 +255,7 @@ impl Store {
                 breaking: breaking.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
                 assessment: level.map(|level| crate::risk::Assessment {
                     score,
-                    level,
+                    level: crate::risk::Level::parse(&level),
                     reasons: reasons.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
                     findings: findings.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
                 }),
@@ -265,6 +265,8 @@ impl Store {
     }
 
     pub fn save_risk_cache(&self, cache_key: &str, u: &Update, summarized: bool, now: i64) -> Result<()> {
+        // A reading is only useful while its image can still come back.
+        self.db().execute("DELETE FROM risk_cache WHERE created_at < ?1", [now - 90 * 86400])?;
         self.db().execute(
             "INSERT INTO risk_cache (cache_key, notes_kind, notes_url, summary, risk, breaking,
                risk_score, risk_level, risk_reasons, risk_findings, summarized, created_at)
@@ -303,6 +305,14 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_that_reads_nothing_keeps_what_was_read() {
+        let mut u = Update::default();
+        u.set_risk(&crate::risk::analyze(Some("- BREAKING: listen is gone."), None, None));
+        u.set_risk(&crate::risk::Assessment::unknown("notes_unavailable"));
+        assert_eq!((u.risk_level.as_deref(), u.risk_reasons[0].as_str()), (Some("high"), "breaking"));
+    }
+
+    #[test]
     fn the_risk_cache_round_trips_by_digest_and_the_score_is_saved() {
         let path = std::env::temp_dir().join(format!("dozy-risk-cache-{}.db", std::process::id()));
         let store = Store::open(&path).unwrap();
@@ -321,7 +331,7 @@ mod tests {
         let cached = store.risk_cache("sha256:abc|1.0.0|en").unwrap().unwrap();
         assert!(cached.summarized);
         assert_eq!(cached.summary.as_deref(), Some("Renamed."));
-        assert_eq!(cached.assessment.unwrap().level, "high");
+        assert_eq!(cached.assessment.unwrap().level, crate::risk::Level::High);
         assert!(store.risk_cache("sha256:other|1.0.0|en").unwrap().is_none());
         drop(store);
         for suffix in ["", "-wal", "-shm"] {

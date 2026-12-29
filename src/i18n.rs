@@ -139,7 +139,6 @@ strings! {
     risk_reason_rebuild: "image rebuild, same application version", "reconstruction d’image, même version de l’application";
     risk_reason_ai_high_risk: "the summarizer rates it high risk", "le résumeur le juge à risque élevé";
     risk_reason_ai_breaking_quote: "the summarizer quoted a breaking change", "le résumeur a cité un changement cassant";
-    risk_reason_ai_low_risk: "the summarizer rates it low risk", "le résumeur le juge à faible risque";
 
     // API errors shown in the interface.
     api_page_unavailable: "Page unavailable. See Dozy's log.", "Page indisponible. Voir le journal de Dozy.";

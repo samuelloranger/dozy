@@ -1,6 +1,6 @@
 //! The rows, and how an update is read back from one.
 
-use crate::risk::{self, Assessment, Finding};
+use crate::risk::{self, Assessment, Finding, Level};
 use rusqlite::Row;
 
 #[derive(Debug, Clone, Default)]
@@ -70,7 +70,7 @@ impl Update {
         match &self.risk_level {
             Some(level) => Assessment {
                 score: self.risk_score,
-                level: level.clone(),
+                level: Level::parse(level),
                 reasons: self.risk_reasons.clone(),
                 findings: self.risk_findings.clone(),
             },
@@ -79,8 +79,13 @@ impl Update {
     }
 
     pub fn set_risk(&mut self, assessment: &Assessment) {
+        // A retry that could not read the notes must not erase what an earlier one read.
+        let known = self.risk_level.as_deref().is_some_and(|l| Level::parse(l) != Level::Unknown);
+        if known && assessment.level == Level::Unknown {
+            return;
+        }
         self.risk_score = assessment.score;
-        self.risk_level = Some(assessment.level.clone());
+        self.risk_level = Some(assessment.level.as_str().to_string());
         self.risk_reasons = assessment.reasons.clone();
         self.risk_findings = assessment.findings.clone();
     }

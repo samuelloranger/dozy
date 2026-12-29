@@ -9,15 +9,12 @@ use crate::store::Update;
 use crate::{App, brain, notes, notify, now};
 use anyhow::Result;
 
-/// Cache identity of an image's notes: the target digest (else the image id),
-/// the version the notes start from, and the summary language. The same
-/// digest re-checked reuses the analysis and the summary; a different range
-/// or language is a different reading.
-fn cache_key(app: &App, u: &Update) -> String {
-    let image = u.target_digest.as_deref().unwrap_or(&u.to_image);
-    // target_digest may carry the reference (`name@sha256:…`): keep the digest.
-    let image = image.rsplit('@').next().unwrap_or(image);
-    format!("{image}|{}|{}", u.from_version.as_deref().unwrap_or(""), app.config().language)
+/// Everything a reading depends on: the image, where the notes start and come
+/// from, the summary language and the version of the rules.
+fn cache_key(app: &App, u: &Update, configured: Option<&str>) -> String {
+    let from = u.from_version.as_deref().unwrap_or(&u.from_image);
+    let source = configured.or(u.source.as_deref()).unwrap_or("");
+    format!("{}|{from}|{source}|{}|r{}", u.to_image, app.config().language, risk::RULES_VERSION)
 }
 
 /// Notes, risk analysis and summary of one update. Saved at each step;
@@ -47,7 +44,7 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     // Same digest seen before: reuse the reading instead of asking the notes
     // source and the summarizer again. A rules-only entry does not block a
     // summarizer configured since.
-    let key = cache_key(app, u);
+    let key = cache_key(app, u, configured.as_deref());
     if let Some(cached) = app.store.risk_cache(&key)?
         && (app.brain().backend == Backend::None || cached.summarized)
         && cached.assessment.is_some()
@@ -75,7 +72,6 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
         u.notes_kind = Some("none".into());
         u.set_risk(&Assessment::unknown("no_notes"));
         u.brain_error = None;
-        app.store.save_risk_cache(&key, u, true, now())?;
         return app.store.save_enrichment(u, true);
     };
     u.notes_kind = Some(found.kind.into());
@@ -83,6 +79,12 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     u.brain_error = None;
     // The rules always run, summarizer or not.
     let deterministic = risk::analyze(Some(&found.text), u.from_version.as_deref(), u.to_version.as_deref());
+    // Summarized before the rules could score it: score it without paying for a second summary.
+    if u.summary.is_some() && u.risk.is_some() {
+        u.set_risk(&deterministic.with_ai(u.risk.as_deref(), &u.breaking));
+        app.store.save_risk_cache(&key, u, true, now())?;
+        return app.store.save_enrichment(u, true);
+    }
     if app.brain().backend == Backend::None {
         u.set_risk(&deterministic);
         app.store.save_risk_cache(&key, u, false, now())?;

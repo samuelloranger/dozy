@@ -375,5 +375,5 @@
   "risk.reason.rebuild": "Reconstruction d’image, même version de l’application",
   "risk.reason.ai_high_risk": "Le résumeur le juge à risque élevé",
   "risk.reason.ai_breaking_quote": "Le résumeur a cité un changement cassant",
-  "risk.reason.ai_low_risk": "Le résumeur le juge à faible risque"
+  "update.risk_pending_text": "Risque inconnu : les notes n’ont pas encore été lues."
 }

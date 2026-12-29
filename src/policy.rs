@@ -1,5 +1,7 @@
 //! Every safety rule, with no I/O. A verdict is never "healthy" without proof.
 
+use crate::risk::Level;
+
 #[derive(Debug, Clone, Default)]
 pub struct Observation {
     /// Docker state: running, restarting, exited, dead, created, paused, or "" when gone.
@@ -140,7 +142,7 @@ pub struct Candidate<'a> {
     /// Deterministic notes score (#17), `None` when unknown. It only adds a
     /// hold; it never authorizes what the lane, backup or age would refuse.
     pub risk_score: Option<i64>,
-    pub risk_level: Option<&'a str>,
+    pub risk_level: Option<Level>,
     /// Hold at or above this score (Settings, default 60).
     pub risk_threshold: i64,
     pub unknown_risk: UnknownRisk,
@@ -167,12 +169,16 @@ impl Default for Candidate<'_> {
 
 /// The score guard: a known score at or above the threshold.
 fn risk_holds(c: &Candidate) -> bool {
-    c.risk_score.is_some_and(|score| score >= c.risk_threshold)
+    score_holds(c.risk_score, c.risk_threshold)
+}
+
+pub fn score_holds(score: Option<i64>, threshold: i64) -> bool {
+    score.is_some_and(|score| score >= threshold)
 }
 
 /// The unknown guard, per the owner's setting.
 fn unknown_holds(c: &Candidate) -> bool {
-    c.risk_level == Some("unknown")
+    c.risk_level == Some(Level::Unknown)
         && match c.unknown_risk {
             UnknownRisk::Ask => true,
             UnknownRisk::Stateful => c.stateful,
@@ -216,7 +222,8 @@ pub fn overridden_guards(c: &Candidate) -> Vec<&'static str> {
     let mut guards = Vec::new();
     if major_bump(c.from_version, c.to_version) { guards.push("major version"); }
     if c.risk == Some("high") { guards.push("breaking changes"); }
-    if risk_holds(c) { guards.push("risk score"); }
+    // The summarizer's "high" already raised the score: one signal, one guard.
+    if risk_holds(c) && c.risk != Some("high") { guards.push("risk score"); }
     if unknown_holds(c) { guards.push("unknown risk"); }
     if c.stateful && c.summary_failed { guards.push("no summary"); }
     if !c.mature { guards.push("maturing"); }
@@ -277,7 +284,7 @@ mod tests {
 
     #[test]
     fn the_risk_score_holds_at_the_threshold_and_never_authorizes() {
-        let scored = |score| Candidate { risk_score: Some(score), risk_level: Some("medium"), ..candidate() };
+        let scored = |score| Candidate { risk_score: Some(score), risk_level: Some(Level::Medium), ..candidate() };
         assert_eq!(may_apply(&scored(59)), Ok(()));
         assert_eq!(may_apply(&scored(60)), Err("risk score"));
         assert_eq!(overridden_guards(&scored(90)), ["risk score"]);
@@ -291,7 +298,7 @@ mod tests {
 
     #[test]
     fn unknown_risk_follows_its_setting() {
-        let unknown = Candidate { risk_level: Some("unknown"), ..candidate() };
+        let unknown = Candidate { risk_level: Some(Level::Unknown), ..candidate() };
         // Default: stateless passes, stateful (with a fresh backup) waits.
         assert_eq!(may_apply(&unknown), Ok(()));
         let stateful = Candidate { stateful: true, backup_fresh: true, ..unknown };

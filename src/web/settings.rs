@@ -226,8 +226,8 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
         app.config().risk_threshold
     } else {
         match threshold.parse::<i64>() {
-            Ok(value) if (1..=100).contains(&value) => value,
-            _ => return invalid(s().err_risk_threshold),
+            Ok(value) => value,
+            Err(_) => return invalid(s().err_risk_threshold),
         }
     };
     let unknown_risk = field(&form, "unknown_risk");

@@ -1,5 +1,6 @@
 //! ntfy messages: one digest a day, plus an immediate one when an update fails.
 
+use crate::risk::Level;
 use crate::i18n::{fill, s};
 use crate::App;
 use crate::config::Backend;
@@ -205,7 +206,6 @@ pub fn risk_reason_label(code: &str) -> &str {
         "rebuild" => s.risk_reason_rebuild,
         "ai_high_risk" => s.risk_reason_ai_high_risk,
         "ai_breaking_quote" => s.risk_reason_ai_breaking_quote,
-        "ai_low_risk" => s.risk_reason_ai_low_risk,
         other => other,
     }
 }
@@ -219,7 +219,7 @@ pub fn risk_summary(u: &Update) -> String {
         Some(score) => fill(
             s().digest_risk,
             &[
-                ("level", risk_level_label(&assessment.level).to_string()),
+                ("level", risk_level_label(assessment.level.as_str()).to_string()),
                 ("score", score.to_string()),
                 ("reason", reason.to_string()),
             ],
@@ -288,6 +288,10 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
             line.push_str(&format!(" : {summary}"));
         } else if u.notes_kind.as_deref() == Some("none") {
             line.push_str(&format!(" : {}", s.digest_no_notes));
+        }
+        // What waits already says it; the rest says it when it is worth a look.
+        if u.status != "pending" && matches!(u.risk_assessment().level, Level::High | Level::Medium) {
+            line.push_str(&format!(" — {}", risk_summary(u)));
         }
         lines.push(clip(&line, 280));
     }

@@ -275,7 +275,7 @@
               {/if}
             </p>
             {#if data.risk_assessment.level === 'unknown'}
-              <p>{t('update.risk_unknown_text')}</p>
+              <p>{data.risk_assessment.reasons?.includes('not_analyzed') ? t('update.risk_pending_text') : t('update.risk_unknown_text')}</p>
             {/if}
             {#if data.risk_assessment.reasons?.length}
               <ul class="risk-reasons">
@@ -284,13 +284,13 @@
                 {/each}
               </ul>
             {/if}
-            {#each data.risk_assessment.findings ?? [] as finding}
+            {#each (data.risk_assessment.findings ?? []).filter((f) => !data.breaking?.includes(f.quote)) as finding}
               <blockquote>
                 “{finding.quote}”
                 <footer>{riskReasonLabel(finding.code)}</footer>
               </blockquote>
             {/each}
-            {#if data.risk_assessment.score !== null && data.risk_assessment.score !== undefined}
+            {#if data.risk_assessment.score !== null && data.risk_assessment.score !== undefined && ['pending', 'held', 'snoozed'].includes(data.state)}
               <p class="note">
                 {#if data.risk_assessment.holds}
                   {t('update.risk_holds', { threshold: data.risk_assessment.threshold })}

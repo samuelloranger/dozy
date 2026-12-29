@@ -21,7 +21,6 @@ export const RISK_REASONS = [
   'rebuild',
   'ai_high_risk',
   'ai_breaking_quote',
-  'ai_low_risk',
 ];
 
 /** Pill class per level: high is negative, medium/unknown warn, low is calm. */

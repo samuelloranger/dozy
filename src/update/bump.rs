@@ -73,16 +73,19 @@ pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: O
     journal(app, NewDecision::new(action::BUMP, actor.clone()).update(id, &key).reason(format!("tag {tag}")));
     drop(_one);
 
-    if stateful(app, &key) && !backup_fresh(app, &key) {
-        back_up_and_apply(app.clone(), id, actor);
-    } else {
-        let app = app.clone();
-        tokio::spawn(async move {
-            if let Err(e) = apply(&app, id, actor).await {
-                eprintln!("bump {id}: {e:#}");
-            }
-        });
-    }
+    let mut read = Update { id, ..record };
+    let app = app.clone();
+    tokio::spawn(async move {
+        // Read first: what the apply journals as crossed is then what there was to know.
+        if let Err(e) = crate::enrich::enrich_one(&app, &mut read).await {
+            eprintln!("notes of bump {id}: {e:#}");
+        }
+        if stateful(&app, &key) && !backup_fresh(&app, &key) {
+            back_up_and_apply(app, id, actor);
+        } else if let Err(e) = apply(&app, id, actor).await {
+            eprintln!("bump {id}: {e:#}");
+        }
+    });
     Ok(id)
 }
 

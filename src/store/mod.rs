@@ -9,7 +9,7 @@ mod updates;
 
 pub use decisions::{Actor, Decision, NewDecision, action};
 pub use defer::Pin;
-pub use model::{CachedRisk, Checkpoint, Deploy, Known, NewTag, PushSubscription, Source, Update};
+pub use model::{Checkpoint, Deploy, Known, NewTag, PushSubscription, Source, Update};
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -79,6 +79,11 @@ impl Store {
         for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT", "to_ref TEXT", "defer_until INTEGER", "risk_score INTEGER", "risk_level TEXT", "risk_reasons TEXT", "risk_findings TEXT"] {
             let _ = db.execute(&format!("ALTER TABLE updates ADD COLUMN {column}"), []);
         }
+        // Updates that were already waiting when the rules arrived get read once.
+        db.execute(
+            "UPDATE updates SET enriched=0, attempts=0 WHERE risk_level IS NULL AND status IN ('pending','held','snoozed')",
+            [],
+        )?;
         let (changes, _) = broadcast::channel(64);
         Ok(Store { db: Mutex::new(db), changes })
     }

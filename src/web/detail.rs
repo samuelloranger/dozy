@@ -65,7 +65,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
             "reasons": assessment.reasons,
             "findings": assessment.findings.iter().map(|f| json!({ "code": f.code, "quote": plain(&f.quote) })).collect::<Vec<_>>(),
             "threshold": config.risk_threshold,
-            "holds": assessment.score.is_some_and(|score| score >= config.risk_threshold),
+            "holds": crate::policy::score_holds(assessment.score, config.risk_threshold),
         },
         "brain_error": u.brain_error,
         "no_summarizer": app.brain().backend == Backend::None,

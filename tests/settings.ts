@@ -114,6 +114,12 @@ try {
     await post("/api/settings/updates", { update_at: "6:00", digest_at: "7:05", default_lane: "ask", min_age: "0s", auto_rollback: "no" });
     const times = (await read()).updates;
     check("a one-digit hour reads back as HH:MM", times.update_at === "06:00" && times.digest_at === "07:05", times);
+    const risk = (risk_threshold: string, unknown_risk: string) => post("/api/settings/updates", { update_at: "", digest_at: "08:15", default_lane: "ask", min_age: "0s", auto_rollback: "no", risk_threshold, unknown_risk });
+    const saved = await risk("75", "ask");
+    const after = (await read()).updates;
+    check("the risk threshold and unknown behaviour are saved", saved.status === 200 && after.risk_threshold === "75" && after.unknown_risk === "ask", after);
+    const bad = await Promise.all([risk("0", "ask"), risk("abc", "ask"), risk("60", "sometimes")]);
+    check("a threshold or behaviour out of range is refused", bad.every((r) => r.status === 422), bad.map((r) => r.status));
     check("saves sent together all survive", settings.general.webhooks.length === hooks.length, settings.general.webhooks);
     check("in the same process", dozy.server!.exitCode === null && dozy.server!.pid === pid);
   });

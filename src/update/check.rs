@@ -233,7 +233,12 @@ async fn check(
     let mut u = known.clone().unwrap_or_else(|| found(c, old, new, by_digest));
     let arrow = notify::version(&u);
     if mode == Mode::DryRun {
-        return Ok(Some(match policy::may_apply(&candidate(app, c, &u)) {
+        let mut judged = candidate(app, c, &u);
+        // A dry run reads no notes: it cannot call them unknown.
+        if u.risk_level.is_none() {
+            judged.unknown_risk = policy::UnknownRisk::Never;
+        }
+        return Ok(Some(match policy::may_apply(&judged) {
             Ok(()) => format!("{key} {arrow}: would be applied"),
             Err(reason) => format!("{key} {arrow}: would wait ({reason})"),
         }));
@@ -266,7 +271,7 @@ fn found(c: &Container, old: Image, new: Image, by_digest: String) -> Update {
 async fn decide(app: &App, c: &Container, mut u: Update, arrow: &str, mode: Mode) -> Result<Option<String>> {
     let key = c.key();
     // Read the notes before touching anything: they can only make Dozy more careful.
-    if u.summary.is_none() && u.notes_kind.is_none() {
+    if u.risk_level.is_none() || (u.summary.is_none() && u.notes_kind.is_none()) {
         crate::enrich::enrich_one(app, &mut u).await?;
     }
     match (mode, policy::may_apply(&candidate(app, c, &u))) {

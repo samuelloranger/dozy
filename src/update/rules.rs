@@ -61,17 +61,6 @@ pub(crate) fn candidate<'a>(app: &App, c: &Container, u: &'a Update) -> Candidat
     candidate_with(app, u, lane(app, c))
 }
 
-/// The level as a static string, so the candidate can hold it by reference.
-fn level_str(level: &str) -> Option<&'static str> {
-    match level {
-        "low" => Some("low"),
-        "medium" => Some("medium"),
-        "high" => Some("high"),
-        "unknown" => Some("unknown"),
-        _ => None,
-    }
-}
-
 fn candidate_with<'a>(app: &App, u: &'a Update, floor: Lane) -> Candidate<'a> {
     let assessment = u.risk_assessment();
     Candidate {
@@ -84,7 +73,7 @@ fn candidate_with<'a>(app: &App, u: &'a Update, floor: Lane) -> Candidate<'a> {
         backup_fresh: backup_fresh(app, &u.key),
         mature: now() - u.detected_at >= min_age(app, &u.key),
         risk_score: assessment.score,
-        risk_level: level_str(&assessment.level),
+        risk_level: Some(assessment.level),
         risk_threshold: app.config().risk_threshold,
         unknown_risk: app.config().unknown_risk,
     }

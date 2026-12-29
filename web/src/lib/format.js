@@ -39,9 +39,7 @@ export function word(code) {
     'starting',
     'none',
     'low',
-    'medium',
     'high',
-    'unknown',
   ];
   return codes.includes(code) ? t(`format.word.${code}`) : (code ?? '');
 }

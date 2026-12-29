@@ -230,8 +230,6 @@
   "webhooks.name_required": "Donne un nom au webhook.",
   "format.pill.skipped": "Sautée",
   "format.pill.snoozed": "Reportée",
-  "format.word.medium": "moyen",
-  "format.word.unknown": "inconnu",
   "settings.updates.riskThreshold": "Retenir quand le score de risque atteint",
   "settings.updates.riskThresholdNote": "0 à 100, d’après les notes de version (changements cassants, migrations, suppressions…). Au seuil ou au-dessus, une mise à jour auto t’attend. Défaut 60.",
   "settings.updates.unknownRisk": "Quand le risque est inconnu (aucune note)",

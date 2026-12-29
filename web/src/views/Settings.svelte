@@ -301,7 +301,8 @@
         digest_at: updates.digest_at,
         default_lane: updates.default_lane,
         min_age: updates.min_age,
-        risk_threshold: updates.risk_threshold,
+        // A number field binds a number; the server reads text.
+        risk_threshold: String(updates.risk_threshold ?? ''),
         unknown_risk: updates.unknown_risk,
         auto_rollback: updates.auto_rollback,
         language: updates.language,

@@ -585,6 +585,12 @@ try {
   await evaluate(`${button("Enregistrer")}.click()`);
   await waitFor("saved in place", `document.querySelector('.toast')?.textContent.includes('Enregistré') && document.querySelector('#min_age').value === '2d' && !(${button("Enregistrer")})`);
 
+  // A number field must reach the server as text.
+  await type("#risk_threshold", "75");
+  await waitFor("save appears for the threshold", `!!(${button("Enregistrer")})`);
+  await evaluate(`${button("Enregistrer")}.click()`);
+  await waitFor("the threshold is saved", `document.querySelector('#risk_threshold').value === '75' && !(${button("Enregistrer")}) && !document.querySelector('.alert')`);
+
   await open("/settings#webhooks");
   await waitFor("webhooks tab", `!!(${button("Ajouter un webhook")})`);
   await evaluate(`${button("Ajouter un webhook")}.click()`);
