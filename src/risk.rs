@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Raise it when the rules change: cached readings made by older rules are then redone.
-pub const RULES_VERSION: u32 = 2;
+pub const RULES_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -168,13 +168,13 @@ const CATEGORIES: &[Category] = &[
             "incompatible avec les versions precedentes", "backwards incompatible",
             "backward incompatible", "not backward compatible", "pas retrocompatible",
             "manual action required", "action manuelle requise", "manual intervention required",
-            "intervention manuelle requise",
+            "intervention manuelle requise", "may be breaking", "potentially breaking",
         ],
     },
     Category {
         code: "db_migration",
         weight: 65,
-        labels: &["migration", "migrations", "database migration", "database migrations", "database changes"],
+        labels: &["migrations", "database migration", "database migrations", "database changes"],
         phrases: &[
             "database migration", "db migration", "schema migration", "data migration",
             "migrate the database", "migrating the database", "irreversible migration",
@@ -187,22 +187,22 @@ const CATEGORIES: &[Category] = &[
     Category {
         code: "removed",
         weight: 60,
-        labels: &["removed", "removals", "removal", "supprime", "suppressions"],
+        labels: &["removed", "removals", "removal", "supprime", "supprimes", "supprimees", "suppressions"],
         phrases: &[
-            "has been removed", "have been removed", "is removed", "are removed",
+            "has been removed", "have been removed",
             "removed support", "dropped support", "drop support", "drops support",
             "dropping support", "remove support", "removes support", "no longer supported",
             "no longer available", "support removed", "removed the option", "removed the setting",
             "removed the api", "removed the endpoint", "removed the command", "removed the flag",
-            "a ete supprime", "ont ete supprimes", "suppression de l'option",
-            "suppression du support", "n'est plus pris en charge", "n'est plus supporte",
+            "a ete supprime", "ont ete supprime", "sera supprime", "seront supprime", "suppression de l'option",
+            "suppression du support", "n'est plus pris en charge", "n'est plus prise en charge", "n'est plus supporte",
             "plus supporte", "end of life", "fin de vie",
         ],
     },
     Category {
         code: "config_change",
         weight: 50,
-        labels: &["configuration changes", "config changes", "changements de configuration"],
+        labels: &["configuration changes", "config changes", "changements de configuration", "upgrade notes", "notes de mise a niveau"],
         phrases: &[
             "config change", "configuration change", "config key", "configuration key",
             "renamed the setting", "setting renamed", "option renamed", "renamed option",
@@ -289,9 +289,17 @@ fn words_of(folded: &str) -> String {
     folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// "None", "N/A", "-": a section or a label that says there is nothing.
+/// "None", "N/A", "No": a section or a label that says there is nothing.
 fn says_nothing(folded: &str) -> bool {
-    matches!(words_of(folded).as_str(), "" | "none" | "n a" | "na" | "nothing" | "aucun" | "aucune" | "rien" | "neant")
+    matches!(words_of(folded).as_str(), "" | "none" | "n a" | "na" | "no" | "non" | "0" | "nothing" | "aucun" | "aucune" | "rien" | "neant")
+}
+
+/// A whole sentence saying there is nothing: "There are no breaking changes in this release."
+fn denial(folded: &str) -> bool {
+    let words = words_of(folded);
+    let starts = |prefix: &str| words == prefix || words.strip_prefix(prefix).is_some_and(|r| r.starts_with(' '));
+    !starts("no longer")
+        && ["none", "nothing", "no", "there are no", "there is no", "there aren t", "aucun", "aucune", "pas de", "0"].iter().any(|p| starts(p))
 }
 
 /// The words just before a match, in the same clause, that turn it around.
@@ -300,15 +308,15 @@ fn negated_before(before: &str) -> bool {
     let clause = clause.rsplit(" but ").next().unwrap_or("");
     let clause = clause.rsplit(" mais ").next().unwrap_or("");
     let words: Vec<&str> = clause.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    let near = &words[words.len().saturating_sub(3)..];
+    let near = &words[words.len().saturating_sub(5)..];
     if near.windows(2).any(|w| w == ["no", "longer"]) {
         return false;
     }
-    near.iter().any(|w| matches!(*w, "no" | "not" | "without" | "non" | "aucun" | "aucune" | "sans" | "never" | "nothing"))
-        || near.windows(2).any(|w| w == ["pas", "de"])
+    let negations = ["no", "not", "without", "non", "aucun", "aucune", "sans", "never", "nothing", "0", "zero", "doesn", "don", "isn", "aren", "didn", "wasn"];
+    near.iter().any(|w| negations.contains(w)) || near.windows(2).any(|w| w == ["pas", "de"])
 }
 
-/// The phrase as whole words (a plural is allowed), not turned around.
+/// The phrase as whole words (plural and French feminine allowed), not turned around.
 fn mentions(line: &str, phrase: &str) -> bool {
     let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     line.match_indices(phrase).any(|(at, _)| {
@@ -316,7 +324,7 @@ fn mentions(line: &str, phrase: &str) -> bool {
         let starts = edge(line[..at].chars().next_back());
         let ends = !phrase.ends_with(char::is_alphanumeric)
             || edge(rest.chars().next())
-            || ["s", "es"].iter().any(|s| rest.strip_prefix(s).is_some_and(|r| edge(r.chars().next())));
+            || ["s", "e", "es"].iter().any(|s| rest.strip_prefix(s).is_some_and(|r| edge(r.chars().next())));
         // "Breaking changes: none"
         let denied = rest
             .trim_start_matches(['s', ' '])
@@ -326,25 +334,49 @@ fn mentions(line: &str, phrase: &str) -> bool {
     })
 }
 
-/// Notes without what nobody reads: HTML comments and fenced code.
+/// The run of backticks or tildes that opens a code block.
+fn fence(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let run = &line[..line.len() - line.trim_start_matches(mark).len()];
+    (run.len() >= 3).then_some(run)
+}
+
+/// Notes without what nobody reads: fenced code and HTML comments. Only closed ones are
+/// removed: a stray marker must not hide what follows it.
 fn visible(text: &str) -> String {
-    let mut rest = text;
-    let mut uncommented = String::new();
-    while let Some(start) = rest.find("<!--") {
-        uncommented.push_str(&rest[..start]);
-        rest = rest[start..].find("-->").map_or("", |end| &rest[start + end + 3..]);
-    }
-    uncommented.push_str(rest);
-    let mut fenced = false;
-    let mut out = String::new();
-    for line in uncommented.lines() {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
-            fenced = !fenced;
-        } else if !fenced {
-            out.push_str(line);
-            out.push('\n');
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept = String::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let closing = fence(lines[at])
+            .and_then(|open| lines[at + 1..].iter().position(|l| fence(l).is_some_and(|close| close.starts_with(open))));
+        match closing {
+            Some(length) => at += length + 2,
+            None => {
+                kept.push_str(lines[at]);
+                kept.push('\n');
+                at += 1;
+            }
         }
     }
+    let mut out = String::new();
+    let mut rest = kept.as_str();
+    while let Some(start) = rest.find("<!--") {
+        let line_start = rest[..start].rfind('\n').map_or(0, |n| n + 1);
+        let inline_code = rest[line_start..start].matches('`').count() % 2 == 1;
+        match rest[start..].find("-->").filter(|_| !inline_code) {
+            Some(end) => {
+                out.push_str(&rest[..start]);
+                rest = &rest[start + end + 3..];
+            }
+            None => {
+                out.push_str(&rest[..start + 4]);
+                rest = &rest[start + 4..];
+            }
+        }
+    }
+    out.push_str(rest);
     out
 }
 
@@ -360,25 +392,39 @@ fn bare(line: &str) -> String {
     text.replace("**", "").replace("__", "")
 }
 
-/// A markdown heading, a bold line of its own, or a known title ending in a colon.
-fn heading(line: &str) -> Option<&str> {
+/// A markdown heading, a bold line of its own, or a known title ending in a colon, with
+/// its depth. Titles without `#` are deeper than any heading.
+fn heading(line: &str) -> Option<(usize, &str)> {
+    const LOOSE: usize = 7;
     let line = line.trim();
     let hashes = line.trim_start_matches('#');
     if hashes.len() < line.len() && hashes.starts_with(' ') {
-        return Some(hashes.trim());
+        return Some((line.len() - hashes.len(), hashes.trim()));
     }
     let title = line.strip_suffix(':').unwrap_or(line);
     if let Some(inner) = title.strip_prefix("**").and_then(|t| t.strip_suffix("**")) {
-        return Some(inner.trim_end_matches(':'));
+        return Some((LOOSE, inner.trim_end_matches(':')));
     }
-    (line.ends_with(':') && section_of(title).is_some()).then_some(title)
+    (line.ends_with(':') && section_of(title).is_some()).then_some((LOOSE, title))
 }
 
-/// The category a section title announces: "⚠️ Breaking Changes in 2.0".
+/// Without `:warning:` and the like.
+fn without_shortcodes(text: &str) -> String {
+    text.split(' ')
+        .filter(|w| !(w.len() > 2 && w.starts_with(':') && w.ends_with(':')))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The category a section title announces: "⚠️ Breaking Changes in 2.0", not "Breaking news".
 fn section_of(title: &str) -> Option<usize> {
-    let words = words_of(&fold(title));
+    let words = words_of(&without_shortcodes(&fold(title)));
+    let continues = |rest: &str| {
+        ["in ", "for ", "and ", "since "].iter().any(|w| rest.starts_with(w))
+            || rest.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())
+    };
     CATEGORIES.iter().position(|c| {
-        c.labels.iter().any(|l| words == *l || words.strip_prefix(l).is_some_and(|rest| rest.starts_with(' ')))
+        c.labels.iter().any(|l| words == *l || words.strip_prefix(l).and_then(|r| r.strip_prefix(' ')).is_some_and(continues))
     })
 }
 
@@ -396,90 +442,141 @@ fn prefix_of(folded: &str) -> Option<(usize, &str)> {
     CATEGORIES.iter().position(|c| c.labels.contains(&words.as_str())).map(|i| (i, rest))
 }
 
-/// "Removed the `--x` flag": a changelog entry about something that is gone.
+/// "Removed the `--x` flag", "Dropped Python 3.8 support": something a user may rely on is gone.
 fn removal_entry(folded: &str) -> bool {
-    let entry = ["removed ", "removes ", "remove "].iter().any(|v| folded.starts_with(v));
-    entry && ["`", " flag", " option", " setting", " endpoint", " api", " command", " variable", " support"].iter().any(|w| folded.contains(w))
+    const VERBS: [&str; 6] = ["removed", "removes", "remove", "dropped", "drops", "drop"];
+    let tidying = ["unused", "unnecessary", "redundant", "dead ", "duplicate", "useless", "stale"];
+    let gone = ["--", " flag", " option", " setting", " endpoint", " support", " command", " api"];
+    let begins = VERBS.iter().any(|v| folded.strip_prefix(v).is_some_and(|r| r.starts_with(' ')));
+    // "will be removed" is a deprecation: nothing is gone yet.
+    let later = ["will be removed", "to be removed", "will drop", "will remove"];
+    VERBS.iter().any(|v| mentions(folded, v))
+        && !later.iter().any(|w| folded.contains(w))
+        && !tidying.iter().any(|w| folded.contains(w))
+        && (gone.iter().any(|w| folded.contains(w)) || (begins && folded.contains('`')))
 }
+
+/// "… is removed on reload" may be about anything: worth showing, not worth holding for.
+const LOOSE_REMOVALS: [&str; 2] = ["is removed", "are removed"];
+const LOOSE_WEIGHT: i64 = 40;
 
 struct Reading {
     /// The quoted lines of each category, in the order of `CATEGORIES`.
     hits: Vec<Vec<String>>,
+    /// Categories seen only through a loose wording.
+    loose: Vec<bool>,
     /// Whether anything besides titles, links and "none" was written.
     has_content: bool,
 }
 
-fn read(text: &str) -> Reading {
-    let mut reading = Reading { hits: vec![Vec::new(); CATEGORIES.len()], has_content: false };
-    let mut section = None;
-    for line in visible(text).lines() {
-        let title = heading(line);
-        let line = bare(title.unwrap_or(line));
-        let folded = fold(&line);
-        if folded.is_empty() {
-            continue;
+impl Reading {
+    fn add(&mut self, category: usize, line: &str, loose: bool) {
+        let quotes = &mut self.hits[category];
+        self.loose[category] = loose && (quotes.is_empty() || self.loose[category]);
+        let quote: String = line.chars().take(300).collect();
+        if quotes.len() < QUOTES_PER_CATEGORY && !quotes.contains(&quote) {
+            quotes.push(quote);
         }
-        if let Some(title) = title {
-            section = section_of(title);
-            // A title that only names its section is not itself an entry.
-            if section.is_some_and(|i| CATEGORIES[i].labels.contains(&words_of(&folded).as_str())) {
+    }
+
+    /// One release's notes: sections never run over into the next one.
+    fn read(&mut self, text: &str) {
+        // Open titles, outermost first, with the category each announces.
+        let mut titles: Vec<(usize, Option<usize>)> = Vec::new();
+        // A list item that only names a section, covering the items nested under it.
+        let mut list: Option<(usize, usize)> = None;
+        for raw in visible(text).lines() {
+            let title = heading(raw);
+            let line = bare(title.map_or(raw, |(_, t)| t));
+            let folded = without_shortcodes(&fold(&line));
+            if folded.is_empty() {
                 continue;
             }
-        }
-        let link_only = folded.split_whitespace().next_back().is_some_and(|w| w.starts_with("http"))
-            && (folded.starts_with("http") || folded.starts_with("full changelog"));
-        if link_only || says_nothing(&folded) {
-            continue;
-        }
-        let prefixed = prefix_of(&folded).filter(|(_, rest)| !says_nothing(rest)).map(|(i, _)| i);
-        let shouted = line.contains("BREAKING") && mentions(&folded, "breaking");
-        let mut matched = false;
-        for (i, category) in CATEGORIES.iter().enumerate() {
-            let hit = (title.is_none() && section == Some(i))
-                || prefixed == Some(i)
-                || category.phrases.iter().any(|p| mentions(&folded, p))
-                || (category.code == "breaking" && shouted)
-                || (category.code == "removed" && removal_entry(&folded));
-            if hit {
-                matched = true;
-                if reading.hits[i].len() < QUOTES_PER_CATEGORY {
-                    reading.hits[i].push(line.chars().take(300).collect());
+            let indent = raw.len() - raw.trim_start().len();
+            if list.is_some_and(|(at, _)| indent <= at || title.is_some()) {
+                list = None;
+            }
+            if let Some((depth, title)) = title {
+                let section = section_of(title);
+                // A bold line that names nothing is a sub-title: it ends no section.
+                if section.is_some() || depth < 7 {
+                    titles.retain(|(open, _)| *open < depth);
+                    titles.push((depth, section));
+                }
+                // A title that only names its section is not itself an entry.
+                if section.is_some_and(|i| CATEGORIES[i].labels.contains(&words_of(&folded).as_str())) {
+                    continue;
+                }
+            } else if let Some(named) = folded.strip_suffix(':').and_then(section_of) {
+                list = Some((indent, named));
+                continue;
+            }
+            let link_only = folded.split_whitespace().next_back().is_some_and(|w| w.starts_with("http"))
+                && (folded.starts_with("http") || folded.starts_with("full changelog"));
+            if link_only || says_nothing(&folded) {
+                continue;
+            }
+            let prefixed = prefix_of(&folded).filter(|(_, rest)| !says_nothing(rest)).map(|(i, _)| i);
+            let shouted = line.contains("BREAKING") && mentions(&folded, "breaking");
+            let denies = denial(&folded);
+            let mut matched = false;
+            for (i, category) in CATEGORIES.iter().enumerate() {
+                let announced = titles.iter().any(|(_, s)| *s == Some(i)) || list.is_some_and(|(_, s)| s == i);
+                let said = category.phrases.iter().any(|p| mentions(&folded, p))
+                    || (category.code == "breaking" && shouted)
+                    || (category.code == "removed" && removal_entry(&folded));
+                let loose = category.code == "removed" && LOOSE_REMOVALS.iter().any(|p| mentions(&folded, p));
+                if said || (!denies && (prefixed == Some(i) || announced)) {
+                    matched = true;
+                    self.add(i, &line, false);
+                } else if loose {
+                    matched = true;
+                    self.add(i, &line, true);
                 }
             }
+            self.has_content |= matched || title.is_none();
         }
-        reading.has_content |= matched || title.is_none();
     }
-    reading
 }
 
-/// Analyze release notes. Nothing written is unknown; a version pair only
-/// calibrates the no-signal case (a patch release with quiet notes is low).
-pub fn analyze(notes: Option<&str>, from_version: Option<&str>, to_version: Option<&str>) -> Assessment {
-    let reading = read(notes.unwrap_or_default());
+/// Analyze release notes, each release's text on its own. Nothing written is unknown; a
+/// version pair only calibrates the no-signal case (a patch release with quiet notes is low).
+pub fn analyze(releases: &[&str], from_version: Option<&str>, to_version: Option<&str>) -> Assessment {
+    let mut reading =
+        Reading { hits: vec![Vec::new(); CATEGORIES.len()], loose: vec![false; CATEGORIES.len()], has_content: false };
+    for release in releases {
+        reading.read(release);
+    }
     if !reading.has_content {
         return Assessment::unknown("no_notes");
     }
-    let hits: Vec<(&Category, &Vec<String>)> =
-        CATEGORIES.iter().zip(&reading.hits).filter(|(_, quotes)| !quotes.is_empty()).collect();
-    let Some(top) = hits.iter().map(|(c, _)| c.weight).max() else {
+    let weighed = |i: usize| if reading.loose[i] { LOOSE_WEIGHT } else { CATEGORIES[i].weight };
+    let hits: Vec<(&Category, i64, &Vec<String>)> = CATEGORIES
+        .iter()
+        .zip(&reading.hits)
+        .enumerate()
+        .filter(|(_, (_, quotes))| !quotes.is_empty())
+        .map(|(i, (category, quotes))| (category, weighed(i), quotes))
+        .collect();
+    let Some(top) = hits.iter().map(|(_, weight, _)| *weight).max() else {
         // Notes exist but say nothing the rules recognize. A patch bump is
         // low; anything bigger stays a cautious low, named as unclassified.
         let (score, reason) =
             if patch_bump(from_version, to_version) { (15, "patch_release") } else { (25, "unclassified_notes") };
         return Assessment::scored(score, vec![reason.into()], Vec::new());
     };
-    if hits.iter().all(|(c, _)| c.code == "bugfix") {
+    if hits.iter().all(|(c, _, _)| c.code == "bugfix") {
         return Assessment::scored(10, vec!["bugfix_only".into()], Vec::new());
     }
     // Each extra distinct signal adds a little; bugfix and feature noise does not.
-    let extra = hits.iter().filter(|(c, _)| c.weight >= SIGNIFICANT && c.weight < top).count() as i64;
+    let extra = hits.iter().filter(|(_, weight, _)| *weight >= SIGNIFICANT && *weight < top).count() as i64;
     let reasons = hits
         .iter()
-        .filter(|(c, _)| top < SIGNIFICANT || c.weight >= SIGNIFICANT)
-        .map(|(c, _)| c.code.to_string())
+        .filter(|(_, weight, _)| top < SIGNIFICANT || *weight >= SIGNIFICANT)
+        .map(|(c, _, _)| c.code.to_string())
         .collect();
     let mut findings: Vec<Finding> = Vec::new();
-    for (category, quotes) in hits.iter().filter(|(c, _)| c.weight >= SIGNIFICANT) {
+    for (category, _, quotes) in hits.iter().filter(|(_, weight, _)| *weight >= SIGNIFICANT) {
         for quote in quotes.iter() {
             if findings.len() < QUOTES_IN_ALL && !findings.iter().any(|f| &f.quote == quote) {
                 findings.push(Finding { code: category.code.into(), quote: quote.clone() });
@@ -514,7 +611,7 @@ mod tests {
 
     #[test]
     fn breaking_is_high_and_named_with_its_line() {
-        let a = analyze(Some("## 2.0\n- BREAKING: the `listen` key is gone.\n- Faster."), Some("1.9.0"), Some("2.0.0"));
+        let a = analyze(&["## 2.0\n- BREAKING: the `listen` key is gone.\n- Faster."], Some("1.9.0"), Some("2.0.0"));
         assert_eq!(a.level, Level::High);
         assert!(a.score.unwrap() >= 70);
         assert_eq!(codes(&a)[0], "breaking");
@@ -523,7 +620,7 @@ mod tests {
 
     #[test]
     fn french_breaking_is_high() {
-        let a = analyze(Some("- Changement cassant : le format des exports change."), None, None);
+        let a = analyze(&["- Changement cassant : le format des exports change."], None, None);
         assert_eq!(a.level, Level::High);
         assert_eq!(codes(&a)[0], "breaking");
     }
@@ -541,7 +638,7 @@ mod tests {
             ("- Correctif de sécurité pour une faille de sécurité.", "security_fix"),
         ];
         for (notes, code) in cases {
-            let a = analyze(Some(notes), None, None);
+            let a = analyze(&[notes], None, None);
             assert!(codes(&a).contains(&code), "{notes} -> {:?}", a.reasons);
             assert!(a.findings.iter().any(|f| f.code == code), "{notes} findings {:?}", a.findings);
         }
@@ -549,14 +646,14 @@ mod tests {
 
     #[test]
     fn a_bugfix_only_patch_is_low_with_its_reason() {
-        let a = analyze(Some("- Fixed a crash on empty lists.\n- Bug fix in the exporter."), Some("1.2.3"), Some("1.2.4"));
+        let a = analyze(&["- Fixed a crash on empty lists.\n- Bug fix in the exporter."], Some("1.2.3"), Some("1.2.4"));
         assert_eq!(a.level, Level::Low);
         assert_eq!(codes(&a), ["bugfix_only"]);
     }
 
     #[test]
     fn no_notes_is_unknown_never_low() {
-        for notes in [None, Some(""), Some("   \n")] {
+        for notes in [&[][..], &[""], &["   \n"]] {
             let a = analyze(notes, Some("1.0.0"), Some("1.0.1"));
             assert_eq!((a.level, a.score), (Level::Unknown, None));
             assert_eq!(codes(&a), ["no_notes"]);
@@ -572,41 +669,41 @@ mod tests {
             "- No database migration required.",
             "- Nothing removed, no new permissions needed.",
         ] {
-            let a = analyze(Some(notes), Some("1.2.3"), Some("1.2.4"));
+            let a = analyze(&[notes], Some("1.2.3"), Some("1.2.4"));
             assert_eq!(a.level, Level::Low, "{notes} -> {:?}", a.reasons);
             assert!(!codes(&a).contains(&"breaking"), "{notes}");
         }
         // But "no longer supported" really is a removal.
-        let a = analyze(Some("- The v1 API is no longer supported."), None, None);
+        let a = analyze(&["- The v1 API is no longer supported."], None, None);
         assert!(codes(&a).contains(&"removed"));
     }
 
     #[test]
     fn quiet_notes_calibrate_on_the_bump() {
-        let patch = analyze(Some("- Small improvements."), Some("1.2.3"), Some("1.2.4"));
+        let patch = analyze(&["- Small improvements."], Some("1.2.3"), Some("1.2.4"));
         assert_eq!((patch.level, codes(&patch)), (Level::Low, vec!["patch_release"]));
-        let minor = analyze(Some("- Small improvements."), Some("1.2.0"), Some("1.3.0"));
+        let minor = analyze(&["- Small improvements."], Some("1.2.0"), Some("1.3.0"));
         assert_eq!(codes(&minor), ["unclassified_notes"]);
         assert!(minor.score > patch.score);
     }
 
     #[test]
     fn combined_signals_add_up() {
-        let a = analyze(Some("- Database migration runs at startup.\n- The old API has been removed."), None, None);
+        let a = analyze(&["- Database migration runs at startup.\n- The old API has been removed."], None, None);
         assert_eq!(a.level, Level::High);
         assert!(a.score.unwrap() > 65);
     }
 
     #[test]
     fn the_ai_raises_but_never_lowers() {
-        let calm = analyze(Some("- Fixed a crash."), Some("1.2.3"), Some("1.2.4"));
+        let calm = analyze(&["- Fixed a crash."], Some("1.2.3"), Some("1.2.4"));
         let raised = calm.clone().with_ai(Some("high"), &[]);
         assert_eq!(raised.level, Level::High);
         assert!(codes(&raised).contains(&"ai_high_risk"));
         let quoted = calm.clone().with_ai(Some("low"), &["Fixed a crash.".into()]);
         assert_eq!(quoted.level, Level::High);
         assert!(codes(&quoted).contains(&"ai_breaking_quote"));
-        let loud = analyze(Some("- BREAKING: everything changes."), None, None);
+        let loud = analyze(&["- BREAKING: everything changes."], None, None);
         let not_lowered = loud.clone().with_ai(Some("none"), &[]);
         assert_eq!(not_lowered.score, loud.score);
         assert_eq!(not_lowered.level, Level::High);
@@ -650,7 +747,7 @@ mod tests {
             ("Arduino support has been removed", "removed"),
             ("Not only a new UI but a breaking change", "breaking"),
         ] {
-            let a = analyze(Some(notes), Some("1.2.3"), Some("1.2.4"));
+            let a = analyze(&[notes], Some("1.2.3"), Some("1.2.4"));
             assert!(codes(&a).contains(&code), "{notes:?} -> {:?}", a.reasons);
             assert!(a.findings.iter().any(|f| f.code == code), "{notes:?} findings {:?}", a.findings);
         }
@@ -668,7 +765,7 @@ mod tests {
             "- Prefixes are now configurable.",
             "- The software removed nothing important.",
         ] {
-            let a = analyze(Some(notes), Some("1.2.3"), Some("1.2.4"));
+            let a = analyze(&[notes], Some("1.2.3"), Some("1.2.4"));
             assert_eq!(a.level, Level::Low, "{notes:?} -> {:?} {:?}", a.reasons, a.findings);
         }
     }
@@ -680,27 +777,27 @@ mod tests {
             "## Release v2\n**Full Changelog**: https://example.test/compare/v1...v2",
             "## What's Changed\n\nNone",
         ] {
-            assert_eq!(analyze(Some(notes), None, None).level, Level::Unknown, "{notes:?}");
+            assert_eq!(analyze(&[notes], None, None).level, Level::Unknown, "{notes:?}");
         }
     }
 
     #[test]
     fn several_breaking_changes_are_all_named() {
-        let a = analyze(Some("## Breaking Changes\n- A goes.\n- B goes.\n- C goes."), None, None);
+        let a = analyze(&["## Breaking Changes\n- A goes.\n- B goes.\n- C goes."], None, None);
         let quotes: Vec<&str> = a.findings.iter().map(|f| f.quote.as_str()).collect();
         assert_eq!(quotes, ["A goes.", "B goes.", "C goes."]);
     }
 
     #[test]
     fn a_summarizer_alarm_is_the_reason_shown() {
-        let raised = analyze(Some("- Fixed a crash."), None, None).with_ai(Some("high"), &[]);
+        let raised = analyze(&["- Fixed a crash."], None, None).with_ai(Some("high"), &[]);
         assert_eq!(codes(&raised), ["ai_high_risk"]);
     }
 
     #[test]
     fn huge_and_multibyte_notes_are_handled() {
         let notes = "é’🎉 ".repeat(100_000) + "\n- breaking change 🎉";
-        assert_eq!(analyze(Some(&notes), None, None).level, Level::High);
+        assert_eq!(analyze(&[&notes], None, None).level, Level::High);
     }
 
     /// The page translates these codes: none may be missing from its list.
@@ -711,5 +808,78 @@ mod tests {
         for code in CATEGORIES.iter().map(|c| c.code).chain(others) {
             assert!(page.contains(&format!("'{code}'")), "{code} is missing from risk-codes.js");
         }
+    }
+
+    #[test]
+    fn sections_cover_their_subtitles_and_nested_items() {
+        for notes in [
+            "## Breaking Changes\n### CLI\n- The command takes a path.",
+            "## Breaking Changes\n#### The listen key moved",
+            "## Breaking changes\n**Docker users**\n- Mount the volume elsewhere.",
+            "- **Breaking:**\n  - The listen key moved.",
+            "## :boom: Breaking\n- The listen key moved.",
+            "## :warning: Breaking changes\n- The listen key moved.",
+            "## Fixes\n- A crash.\n\n## Breaking Changes\n- The listen key moved.",
+            "- Handle `<!--` in names.\n\n## Breaking Changes\n- The listen key moved.",
+            "```\nunclosed example\n\n## Breaking Changes\n- The listen key moved.",
+            "````\n```\nquoted\n```\n````\n## Breaking Changes\n- The listen key moved.",
+        ] {
+            let a = analyze(&[notes], None, None);
+            assert_eq!(a.level, Level::High, "{notes:?} -> {:?}", a.reasons);
+            assert!(a.findings.iter().any(|f| f.quote.contains("listen key") || f.quote.contains("takes a path") || f.quote.contains("Mount")), "{notes:?} {:?}", a.findings);
+        }
+    }
+
+    #[test]
+    fn each_release_is_read_on_its_own() {
+        let a = analyze(&["```\nleft open", "## Breaking Changes\n- The listen key moved."], None, None);
+        assert_eq!(a.level, Level::High);
+        // A section does not run over into the next release.
+        let b = analyze(&["## Breaking Changes\n- The listen key moved.", "- Tidy up."], None, None);
+        assert_eq!(b.findings.len(), 1);
+    }
+
+    #[test]
+    fn denials_stay_quiet() {
+        for notes in [
+            "## Breaking Changes\n- There are no breaking changes in this release.",
+            "## Breaking Changes\nNone in this release.",
+            "## Breaking Changes\nNo breaking changes.",
+            "## Changements cassants\nAucun changement cassant dans cette version.",
+            "- This release doesn't contain breaking changes.",
+            "- There are no known or expected breaking changes.",
+            "- There are no new features or breaking changes.",
+            "- 0 breaking changes.",
+            "Breaking changes: No",
+            "## Breaking news\n- We have a new logo.",
+        ] {
+            let a = analyze(&[notes], Some("1.2.3"), Some("1.2.4"));
+            assert_eq!(a.level, Level::Low, "{notes:?} -> {:?} {:?}", a.reasons, a.findings);
+        }
+    }
+
+    #[test]
+    fn french_agreements_and_removal_wordings() {
+        for notes in [
+            "- L'option a été supprimée.",
+            "- Les routes ont été supprimées.",
+            "- La clé sera supprimée.",
+            "- Cette version n'est plus prise en charge.",
+            "## Supprimés\n- L'ancien thème.",
+            "- Dropped Python 3.8 support",
+            "- We removed the legacy `--foo` flag",
+            "- This change may be breaking for some setups.",
+        ] {
+            let a = analyze(&[notes], None, None);
+            assert!(codes(&a).iter().any(|c| matches!(*c, "removed" | "deprecated" | "breaking")), "{notes:?} -> {:?}", a.reasons);
+        }
+    }
+
+    #[test]
+    fn loose_removals_show_without_holding() {
+        let a = analyze(&["- The temporary file is removed after use."], None, None);
+        assert_eq!((a.level, a.score), (Level::Medium, Some(40)));
+        let b = analyze(&["- Remove unused `tmpDir` variable.\n- Removed unnecessary API calls."], None, None);
+        assert_eq!(b.level, Level::Low, "{:?}", b.findings);
     }
 }

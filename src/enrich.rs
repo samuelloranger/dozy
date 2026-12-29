@@ -78,7 +78,8 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     u.notes_url = Some(found.url);
     u.brain_error = None;
     // The rules always run, summarizer or not.
-    let deterministic = risk::analyze(Some(&found.text), u.from_version.as_deref(), u.to_version.as_deref());
+    let releases: Vec<&str> = found.releases.iter().map(String::as_str).collect();
+    let deterministic = risk::analyze(&releases, u.from_version.as_deref(), u.to_version.as_deref());
     // Summarized before the rules could score it: score it without paying for a second summary.
     if u.summary.is_some() && u.risk.is_some() {
         u.set_risk(&deterministic.with_ai(u.risk.as_deref(), &u.breaking));

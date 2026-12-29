@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn a_retry_that_reads_nothing_keeps_what_was_read() {
         let mut u = Update::default();
-        u.set_risk(&crate::risk::analyze(Some("- BREAKING: listen is gone."), None, None));
+        u.set_risk(&crate::risk::analyze(&["- BREAKING: listen is gone."], None, None));
         u.set_risk(&crate::risk::Assessment::unknown("notes_unavailable"));
         assert_eq!((u.risk_level.as_deref(), u.risk_reasons[0].as_str()), (Some("high"), "breaking"));
     }
@@ -322,7 +322,7 @@ mod tests {
         u.summary = Some("Renamed.".into());
         u.risk = Some("high".into());
         u.breaking = vec!["BREAKING: listen is gone.".into()];
-        u.set_risk(&crate::risk::analyze(Some("- BREAKING: listen is gone."), None, None));
+        u.set_risk(&crate::risk::analyze(&["- BREAKING: listen is gone."], None, None));
         store.save_enrichment(&u, true).unwrap();
         store.save_risk_cache("sha256:abc|1.0.0|en", &u, true, 2).unwrap();
         let saved = store.update(u.id).unwrap().unwrap();

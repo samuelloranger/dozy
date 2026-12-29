@@ -78,12 +78,18 @@ impl Update {
         }
     }
 
+    /// What the page shows: an update that is over and was never read says nothing about risk.
+    pub fn shown_risk(&self) -> Option<Assessment> {
+        let assessment = self.risk_assessment();
+        let waiting = matches!(self.status.as_str(), "pending" | "held" | "snoozed");
+        (waiting || assessment.reasons.first().is_none_or(|r| r != "not_analyzed")).then_some(assessment)
+    }
+
     pub fn set_risk(&mut self, assessment: &Assessment) {
-        // A retry that could not read the notes must not erase what an earlier one read.
-        let known = self.risk_level.as_deref().is_some_and(|l| Level::parse(l) != Level::Unknown);
-        if known && assessment.level == Level::Unknown {
-            return;
-        }
+        // A retry that could not read the notes must not erase what was known, whether it
+        // was read earlier or derived from the older signals.
+        let known = self.risk_assessment();
+        let assessment = if assessment.level == Level::Unknown && known.level != Level::Unknown { &known } else { assessment };
         self.risk_score = assessment.score;
         self.risk_level = Some(assessment.level.as_str().to_string());
         self.risk_reasons = assessment.reasons.clone();

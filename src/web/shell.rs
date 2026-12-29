@@ -47,11 +47,12 @@ pub(super) fn reply(app: &App, mut data: Value) -> Reply {
 
 /// The compact risk badge data tables and the home page show.
 pub(super) fn risk_badge(u: &Update) -> Value {
-    let assessment = u.risk_assessment();
-    json!({
-        "level": assessment.level,
-        "score": assessment.score,
-        "reason": assessment.reasons.first(),
+    u.shown_risk().map_or(Value::Null, |assessment| {
+        json!({
+            "level": assessment.level,
+            "score": assessment.score,
+            "reason": assessment.reasons.first(),
+        })
     })
 }
 

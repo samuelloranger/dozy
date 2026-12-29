@@ -289,11 +289,12 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
         } else if u.notes_kind.as_deref() == Some("none") {
             line.push_str(&format!(" : {}", s.digest_no_notes));
         }
-        // What waits already says it; the rest says it when it is worth a look.
-        if u.status != "pending" && matches!(u.risk_assessment().level, Level::High | Level::Medium) {
-            line.push_str(&format!(" — {}", risk_summary(u)));
-        }
-        lines.push(clip(&line, 280));
+        // What waits already says it; the rest says it when it is worth a look. The summary
+        // is cut to make room, never the risk.
+        let risk = (u.status != "pending" && matches!(u.risk_assessment().level, Level::High | Level::Medium))
+            .then(|| format!(" — {}", risk_summary(u)))
+            .unwrap_or_default();
+        lines.push(clip(&line, 280_usize.saturating_sub(risk.chars().count()).max(40)) + &risk);
     }
     if ordered.len() > 10 {
         lines.push(fill(s.digest_more, &[("n", (ordered.len() - 10).to_string())]));
