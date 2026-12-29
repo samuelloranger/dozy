@@ -129,7 +129,10 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
             if let Err(e) = enrich::enrich_pending(&summaries).await {
                 eprintln!("summaries: {e:#}");
             }
-            tokio::time::sleep(Duration::from_secs(300)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(300)) => {}
+                _ = summaries.enrich_again.notified() => {}
+            }
         }
     });
     tokio::spawn(update_daily(app.clone()));

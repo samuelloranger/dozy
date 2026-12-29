@@ -42,7 +42,7 @@
   "common.night.legend.untested": "Non testée",
   "common.saved.title": "Enregistré",
   "common.saved.restartingReconnect": "Dozy redémarre, reconnexion…",
-  "common.saved.restartingApply": "Dozy redémarre pour appliquer le réglage.",
+  "common.saved.restartingApply": "Dozy redémarre sur la nouvelle version.",
   "common.saved.backNow": "Revenir maintenant",
   "format.when.yesterday": "hier {time}",
   "format.when.tomorrow": "demain {time}",

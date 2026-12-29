@@ -243,6 +243,7 @@ impl Config {
             service.probe = service.probe.take().filter(|v| !v.is_empty());
             service.notes = service.notes.take().filter(|v| !v.is_empty());
             service.backup = service.backup.take().filter(|v| !v.is_empty());
+            service.min_age = service.min_age.take().filter(|v| !v.is_empty());
         }
         config.language = normalize_language(&config.language);
         duration(&config.min_age)?;

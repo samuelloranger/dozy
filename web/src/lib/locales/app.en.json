@@ -42,7 +42,7 @@
   "common.night.legend.untested": "Untested",
   "common.saved.title": "Saved",
   "common.saved.restartingReconnect": "Dozy is restarting, reconnecting…",
-  "common.saved.restartingApply": "Dozy is restarting to apply the setting.",
+  "common.saved.restartingApply": "Dozy is restarting into the new version.",
   "common.saved.backNow": "Go back now",
   "format.when.yesterday": "yesterday {time}",
   "format.when.tomorrow": "tomorrow {time}",

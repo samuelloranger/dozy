@@ -36,6 +36,8 @@ pub struct App {
     pub saving: std::sync::Mutex<()>,
     /// Signalled after a save, so that the observer looks again without waiting its interval out.
     pub changed: tokio::sync::Notify,
+    /// The same for the sources and summaries loop: one waiter per signal.
+    pub enrich_again: tokio::sync::Notify,
     /// Signalled once a new binary is installed: stop cleanly and let the service manager start it.
     pub restart: tokio::sync::Notify,
     /// VAPID keys for Web Push, stable across restarts.
@@ -69,6 +71,7 @@ impl App {
         *self.config.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(config);
         *self.brain.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(brain);
         self.changed.notify_one();
+        self.enrich_again.notify_one();
         self.store.changed();
         Ok(())
     }
@@ -166,6 +169,7 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         stopping: AtomicBool::new(false),
         saving: Default::default(),
         changed: Default::default(),
+        enrich_again: Default::default(),
         restart: Default::default(),
         vapid,
     })

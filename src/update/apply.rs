@@ -41,7 +41,7 @@ pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<Stri
     if c.image_id != u.from_image || c.image_ref != u.image_ref {
         bail!("changed since");
     }
-    if lane(app, c) == Lane::Never {
+    if lane(app, c) == Lane::Never || app.config().services.get(&u.key).is_some_and(|s| s.ignore) {
         bail!("excluded");
     }
     Ok((u, containers))

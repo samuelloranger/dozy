@@ -1,7 +1,7 @@
 //! Deploy webhooks: pull the declared services, start them, keep the outcome.
 
 use super::compose::{hold_name, release_hold};
-use super::{containers, lock, stopping};
+use super::{containers, project_containers, lock, stopping};
 use crate::docker::{self, Container, Project};
 use crate::i18n::{fill, s};
 use crate::{App, now};
@@ -34,12 +34,12 @@ pub async fn deploy(app: &App, name: &str) -> Result<String> {
 }
 
 async fn deploy_inner(app: &App, name: &str) -> Result<String> {
-    let config = app.config();
-    let hook = config.webhooks.iter().find(|w| w.name == name).ok_or_else(|| anyhow!("{}", s().err_unknown_webhook))?;
-    let held = lock(&config.data_dir).await?;
+    let held = lock(&app.config().data_dir).await?;
     if stopping(app) {
         bail!("shutting down");
     }
+    let config = app.config();
+    let hook = config.webhooks.iter().find(|w| w.name == name).ok_or_else(|| anyhow!("{}", s().err_unknown_webhook))?;
     if config.stacks_dir.as_os_str().is_empty() {
         bail!("the stacks directory is not set");
     }
@@ -74,7 +74,7 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
     }
     .await;
     // Kept only where the image changed, so that a second "no change" call cannot lose the good one.
-    let now_running = containers(app).await?;
+    let now_running = project_containers(&hook.project).await?;
     for key in &keys {
         if before.get(key).map(|c| &c.image_id) != now_running.get(key).map(|c| &c.image_id) {
             release_hold(key).await;
@@ -90,7 +90,7 @@ async fn deploy_inner(app: &App, name: &str) -> Result<String> {
 
     let mut after = BTreeMap::new();
     for _ in 0..60 {
-        after = containers(app).await?;
+        after = project_containers(&hook.project).await?;
         if keys.iter().all(|k| after.get(k).is_some_and(settled)) {
             let changed = keys.iter().any(|k| before.get(k).map(|c| &c.image_id) != after.get(k).map(|c| &c.image_id));
             return Ok(if changed { "deployed".into() } else { "no change".into() });

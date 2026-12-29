@@ -331,6 +331,24 @@ lane = "ask"
   await Bun.sleep(2000);
   check("without Dozy restarting", server!.exitCode === null);
   check("the registry was asked, not pulled around", !(await allLogs()).includes("asking the registry failed"));
+
+  const delay = async () => (await read("/api/service/dozye2e/good")).settings.min_age;
+  const form = { lane: "auto", probe: "", notes: "", ignore: "no", backup: "" };
+  await post("/api/service/dozye2e/good/settings", saving, { ...form, min_age: "5d" });
+  const delayed = await delay();
+  await post("/api/service/dozye2e/good/settings", saving, { ...form, min_age: "" });
+  check("a service's own delay can be cleared", delayed === "5d" && !(await delay()), { delayed, after: await delay() });
+
+  // A save while a deploy runs must not blind it to what it is deploying.
+  const hooked = async () => ((await read("/api/updates")).deploys as any[]).filter((d) => d.name === "hook");
+  const deploysBefore = (await hooked()).length;
+  check("a deploy is accepted", (await trigger("hook", token)).status === 202);
+  await Bun.sleep(1000);
+  await post("/api/settings/general", saving, { stacks_dir: join(root, "elsewhere") });
+  await Bun.sleep(12_000);
+  const runs = await hooked();
+  check("it succeeds although the stacks directory moved meanwhile", runs.length === deploysBefore + 1 && runs.every((d) => d.outcome === "ok" || d.outcome === "unchanged"), runs);
+  await post("/api/settings/general", saving, { stacks_dir: stacks });
   if (failures) console.log(await allLogs());
 } catch (error) {
   failures++;

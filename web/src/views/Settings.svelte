@@ -98,6 +98,10 @@
 
   async function applied(form, note) {
     toast(note || t('common.saved.title'));
+    if (form === 'brain') {
+      testResult = null;
+      testError = '';
+    }
     refill.add(form);
     await load();
   }

@@ -29,7 +29,7 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
         return fail(app, u, c, reason, &checkpoints, now).await;
     }
     pass_checkpoints(app, &mut u, &observation, c, &checkpoints, grace, now)?;
-    if u.next_checkpoint as usize == checkpoints.len() {
+    if u.next_checkpoint as usize >= checkpoints.len() {
         conclude(&mut u, &observation, checkpoints[0], now).await;
     }
     app.store.save_watch(&u)

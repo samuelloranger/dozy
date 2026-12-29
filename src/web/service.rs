@@ -122,7 +122,8 @@ pub(super) async fn save_service(
         ("ignore", toml::Value::from(field(&form, "ignore") == "yes")),
         ("backup", toml::Value::from(field(&form, "backup"))),
     ];
-    if !field(&form, "min_age").is_empty() {
+    // Absent leaves it alone; empty goes back to the default.
+    if form.contains_key("min_age") {
         values.push(("min_age", toml::Value::from(field(&form, "min_age"))));
     }
     let services = table(vec![(key.as_str(), toml::Value::Table(table(values)))]);
