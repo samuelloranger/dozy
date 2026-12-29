@@ -64,7 +64,7 @@
     dialog = null;
     acting = action;
     try {
-      await apiPost(`/api/update/${id}/${action}`, action === 'force' ? { reason: forceReason.trim() || undefined } : undefined);
+      await apiPost(`/api/update/${id}/${action}`, action === 'force' ? { reason: forceReason.trim() || undefined, guards: data.guards } : undefined);
       toast(t(messages[action] ?? 'update.toast_action_sent'));
       triggerRefresh(0);
     } catch (e) {
@@ -303,7 +303,7 @@
             <li>{guardLabel(guard)}{#if guard === 'maturing' && data.maturing_seconds > 0} — {t('update.force_maturing_left', { hours: Math.ceil(data.maturing_seconds / 3600) })}{/if}</li>
           {/each}
         </ul>
-        {#if data.hard_stops?.includes('no fresh backup')}
+        {#if dialog.backup}
           <p class="note">{t('update.force_backup_first')}</p>
         {/if}
         <label class="f">
@@ -313,7 +313,7 @@
         {#if data.guards.length >= 2}
           <label class="f">
             <span>{t('update.force_type_name', { name: data.name })}</span>
-            <input type="text" bind:value={typedName} autocomplete="off" />
+            <input type="text" bind:value={typedName} autocomplete="off" autocapitalize="off" spellcheck="false" />
           </label>
         {/if}
       {/if}

@@ -6,7 +6,7 @@ use crate::config::Backend;
 use crate::i18n::s;
 use crate::docker;
 use crate::notify::{name, reason, version};
-use crate::store::Update;
+use crate::store::{NewDecision, Update, action};
 use crate::{App, update};
 use axum::extract::{Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -40,6 +40,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
             })
             .collect::<Vec<Value>>()
     });
+    let excluded = matches!(u.status.as_str(), "pending" | "held") && excluded(&app, &u).await;
     let data = json!({
         "id": u.id,
         "name": name(&u.key),
@@ -47,7 +48,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "state": u.status,
         "status": if u.scheduled() { "scheduled" } else { &u.status },
         "busy": busy,
-        "actions": if busy { Vec::new() } else { actions(&app, &u, previous) },
+        "actions": if busy { Vec::new() } else { actions(&app, &u, previous, excluded) },
         "reason": u.reason.as_deref().map(reason),
         "last_error": u.last_error.as_deref().filter(|_| !busy).map(reason),
         "summary": u.summary,
@@ -67,18 +68,17 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "log_excerpt": u.log_excerpt.as_deref().filter(|l| !l.is_empty()),
         "guards": if matches!(u.status.as_str(), "pending" | "held") { update::guards(&app, &u) } else { Vec::new() },
         "maturing_seconds": update::maturing_seconds(&app, &u),
-        "hard_stops": hard_stops(&app, &u),
+        "hard_stops": hard_stops(&app, &u, excluded),
         "decisions": app.store.decisions(Some(u.id), None, None, 50)?.iter().map(super::history::decision).collect::<Vec<_>>(),
     });
     reply(&app, data)
 }
 
 /// The actions that fit the state of the update.
-fn actions(app: &App, u: &Update, previous: bool) -> Vec<&'static str> {
+fn actions(app: &App, u: &Update, previous: bool, excluded: bool) -> Vec<&'static str> {
     let stale = app.config().backup_command.is_some()
         && update::stateful(app, &u.key)
         && !update::backup_fresh(app, &u.key);
-    let excluded = hard_stops(app, u).contains(&"excluded lane");
     match u.status.as_str() {
         "pending" if excluded => vec!["hold"],
         "held" if excluded => vec!["release"],
@@ -89,14 +89,24 @@ fn actions(app: &App, u: &Update, previous: bool) -> Vec<&'static str> {
     }
 }
 
+/// Whether the apply path would refuse this service, by its settings or its container label.
+async fn excluded(app: &App, u: &Update) -> bool {
+    let configured = app.config().services.get(&u.key).and_then(|s| s.lane).unwrap_or(app.config().default_lane);
+    let running = match u.key.split_once('/') {
+        Some((project, _)) => docker::project_containers(project).await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let lane = running.iter().find(|c| c.key() == u.key).map_or(configured, |c| update::lane(app, c));
+    lane == crate::policy::Lane::Never || app.config().services.get(&u.key).is_some_and(|s| s.ignore)
+}
+
 /// What force can never cross, named so the dialog shows it as blocking.
-fn hard_stops(app: &App, u: &Update) -> Vec<&'static str> {
+fn hard_stops(app: &App, u: &Update, excluded: bool) -> Vec<&'static str> {
     let mut stops = Vec::new();
     if update::stateful(app, &u.key) && !update::backup_fresh(app, &u.key) {
         stops.push("no fresh backup");
     }
-    let configured = app.config().services.get(&u.key).and_then(|s| s.lane).unwrap_or(app.config().default_lane);
-    if configured == crate::policy::Lane::Never {
+    if excluded {
         stops.push("excluded lane");
     }
     stops
@@ -154,12 +164,14 @@ pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i
 #[derive(serde::Deserialize, Default)]
 pub(super) struct ForceBody {
     reason: Option<String>,
+    /// The guards the dialog showed: nothing gets crossed that was not on screen.
+    #[serde(default)]
+    guards: Vec<String>,
 }
 
-/// POST /api/update/{id}/force {reason} — a signed decision. CSRF like every
-/// POST; guards are recomputed server-side in the apply path, the client
-/// never declares them. A stale backup goes through backup-then-force: the
-/// backup guard is a hard stop, not one of the guards being overridden.
+/// POST /api/update/{id}/force {reason, guards} — a signed decision, CSRF like every POST.
+/// The server computes the guards itself; the client's list only proves they were shown.
+/// A stale backup goes through backup-then-force: that guard is a hard stop, never crossed.
 pub(super) async fn force(
     State(app): State<Arc<App>>,
     Path(id): Path<i64>,
@@ -170,20 +182,40 @@ pub(super) async fn force(
         return Ok(no);
     }
     let actor = actor(&app, &headers);
-    let reason = body.and_then(|Json(b)| b.reason);
-    let stale = app.store.update(id)?.is_some_and(|u| {
-        app.config().backup_command.is_some() && update::stateful(&app, &u.key) && !update::backup_fresh(&app, &u.key)
-    });
-    if stale {
-        update::back_up_and_force(app, id, actor, Some(reason));
-        return Ok(StatusCode::NO_CONTENT.into_response());
+    let Some(u) = app.store.update(id)? else {
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_update));
+    };
+    let busy = app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).contains(&id);
+    if busy || !matches!(u.status.as_str(), "pending" | "held") {
+        return Ok(error(StatusCode::CONFLICT, s().api_not_waiting));
     }
-    if let Err(e) = update::preflight(&app, id).await {
+    let ForceBody { reason: given, guards: shown } = body.map(|Json(b)| b).unwrap_or_default();
+    let guards = update::guards(&app, &u);
+    if guards.iter().any(|guard| !shown.iter().any(|seen| seen == guard)) {
+        return Ok(error(StatusCode::CONFLICT, s().api_guards_changed));
+    }
+    let stale = app.config().backup_command.is_some() && update::stateful(&app, &u.key) && !update::backup_fresh(&app, &u.key);
+    let allowed = if stale { update::waiting(&app, id).await } else { update::preflight(&app, id).await };
+    if let Err(e) = allowed {
         update::not_applied(&app, id, actor, &e)?;
+        return Ok(error(StatusCode::UNPROCESSABLE_ENTITY, reason(&format!("{e:#}"))));
+    }
+    // With no guard left to cross, this is a plain apply.
+    let signed = !guards.is_empty();
+    if signed {
+        let why = given.as_deref().map(str::trim).filter(|r| !r.is_empty()).unwrap_or("force apply");
+        update::journal(&app, NewDecision::new(action::FORCE, actor.clone()).update(id, &u.key).reason(why).guards(guards.iter().map(|g| g.to_string()).collect()));
+        if u.status == "held" {
+            update::journal(&app, NewDecision::new(action::RELEASE, actor.clone()).update(id, &u.key).reason("applied from hold"));
+        }
+    }
+    if stale {
+        update::back_up_and_force(app, id, actor, signed);
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     tokio::spawn(async move {
-        if let Err(e) = update::force(&app, id, actor, reason).await {
+        let result = if signed { update::force(&app, id, actor).await } else { update::apply(&app, id, actor).await };
+        if let Err(e) = result {
             eprintln!("force {id}: {e:#}");
         }
     });

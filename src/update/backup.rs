@@ -11,23 +11,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Runs in the background. A second request for the same update does nothing.
-pub fn back_up_and_apply(app: Arc<App>, id: i64, actor: Actor) { back_up_and_force(app, id, actor, None) }
+pub fn back_up_and_apply(app: Arc<App>, id: i64, actor: Actor) {
+    back_up_and_force(app, id, actor, false)
+}
 
 /// Backup first, then the signed force decision. The backup guard itself is
 /// never overridden: without a fresh dump the apply does not happen.
-pub fn back_up_and_force(app: Arc<App>, id: i64, actor: Actor, force_reason: Option<Option<String>>) {
+pub fn back_up_and_force(app: Arc<App>, id: i64, actor: Actor, signed: bool) {
     if !app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).insert(id) {
         return;
     }
     tokio::spawn(async move {
-        if let Err(e) = back_up_then_apply(&app, id, actor, force_reason).await {
+        if let Err(e) = back_up_then_apply(&app, id, actor, signed).await {
             eprintln!("back up and apply {id}: {e:#}");
         }
         app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
     });
 }
 
-async fn back_up_then_apply(app: &App, id: i64, actor: Actor, force_reason: Option<Option<String>>) -> Result<()> {
+async fn back_up_then_apply(app: &App, id: i64, actor: Actor, signed: bool) -> Result<()> {
     // Nothing is backed up for an update that would be refused anyway.
     let (u, _) = match waiting(app, id).await {
         Ok(found) => found,
@@ -58,10 +60,7 @@ async fn back_up_then_apply(app: &App, id: i64, actor: Actor, force_reason: Opti
         }
     }
     // Checks everything again, the age of the dump included.
-    match force_reason {
-        Some(reason) => super::force(app, id, actor, reason).await,
-        None => apply(app, id, actor).await,
-    }
+    if signed { super::force(app, id, actor).await } else { apply(app, id, actor).await }
 }
 
 /// The owner's backup job. Its output goes to the journal only when it fails.

@@ -13,7 +13,7 @@ mod manual;
 mod recover;
 mod rules;
 
-pub use apply::{apply, force, preflight, not_applied};
+pub use apply::{apply, force, not_applied, preflight, waiting};
 pub use backup::{back_up_and_apply, back_up_and_force};
 pub use bump::bump;
 pub use check::{Mode, run};

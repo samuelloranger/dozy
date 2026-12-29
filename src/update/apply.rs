@@ -28,7 +28,7 @@ pub async fn preflight(app: &App, id: i64) -> Result<(Update, BTreeMap<String, C
 }
 
 /// The same, the age of the backup left aside.
-pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Container>)> {
+pub async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Container>)> {
     if stopping(app) {
         bail!("shutting down");
     }
@@ -51,17 +51,17 @@ pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<Stri
 /// The actor is journaled with the guards a human overrode; the auto lane
 /// passes every guard by construction, so its entries override none.
 pub async fn apply(app: &App, id: i64, actor: Actor) -> Result<()> {
-    apply_with(app, id, actor, None).await
+    apply_with(app, id, actor, false).await
 }
 
-/// Force-apply: a signed decision. The guards crossed are recomputed here,
-/// never declared by the client; with none left to cross it is a plain apply.
-pub async fn force(app: &App, id: i64, actor: Actor, reason: Option<String>) -> Result<()> {
-    apply_with(app, id, actor, Some(reason)).await
+/// Applies a force-apply. The signed decision is already on the record, written when it was
+/// taken, so that no failure on the way can lose it: success adds nothing to it.
+pub async fn force(app: &App, id: i64, actor: Actor) -> Result<()> {
+    apply_with(app, id, actor, true).await
 }
 
-async fn apply_with(app: &App, id: i64, actor: Actor, force_reason: Option<Option<String>>) -> Result<()> {
-    let result = apply_inner(app, id, &actor, force_reason.as_ref()).await;
+async fn apply_with(app: &App, id: i64, actor: Actor, signed: bool) -> Result<()> {
+    let result = apply_inner(app, id, &actor, signed).await;
     if let Err(e) = &result {
         not_applied(app, id, actor, e)?;
     }
@@ -70,6 +70,10 @@ async fn apply_with(app: &App, id: i64, actor: Actor, force_reason: Option<Optio
 
 /// An apply that did not happen: kept on the update and written to the trail.
 pub fn not_applied(app: &App, id: i64, actor: Actor, cause: &anyhow::Error) -> Result<()> {
+    // A second click or a stale page: nothing failed, and the update must not say so.
+    if cause.to_string() == "not waiting" {
+        return Ok(());
+    }
     app.store.set_error(id, &format!("{cause:#}"))?;
     if let Some(u) = app.store.update(id)? {
         journal(app, NewDecision::new(action::APPLY_FAILED, actor).update(id, &u.key).reason(format!("{cause:#}")));
@@ -77,7 +81,7 @@ pub fn not_applied(app: &App, id: i64, actor: Actor, cause: &anyhow::Error) -> R
     Ok(())
 }
 
-async fn apply_inner(app: &App, id: i64, actor: &Actor, force_reason: Option<&Option<String>>) -> Result<()> {
+async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<()> {
     let _lock = lock(&app.config().data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
@@ -117,20 +121,16 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, force_reason: Option<&Op
         app.store.clear_new_tag(&u.key)?;
     }
     app.store.start_watch(id, now())?;
-    let forced = force_reason.is_some() && !guards.is_empty();
-    let reason = if forced {
-        force_reason.and_then(|r| r.as_deref()).map(str::trim).filter(|r| !r.is_empty())
-            .map(|r| r.chars().take(500).collect::<String>())
-            .unwrap_or_else(|| "force apply".to_string())
-    } else if actor.kind == "auto" {
-        "auto lane".to_string()
-    } else if u.status == "held" {
-        // Applying clears the hold; the journal says so instead of a release round-trip.
-        "applied from hold".to_string()
-    } else {
-        "asked by the owner".to_string()
-    };
-    let entry = if forced { action::FORCE } else { action::APPLY };
-    journal(app, NewDecision::new(entry, actor.clone()).update(id, &u.key).reason(reason).guards(guards));
+    if !signed {
+        let reason = if actor.kind == "auto" {
+            "auto lane"
+        } else if u.status == "held" {
+            // Applying clears the hold; the journal says so instead of a release round-trip.
+            "applied from hold"
+        } else {
+            "asked by the owner"
+        };
+        journal(app, NewDecision::new(action::APPLY, actor.clone()).update(id, &u.key).reason(reason).guards(guards));
+    }
     Ok(())
 }
