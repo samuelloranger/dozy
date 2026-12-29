@@ -12,6 +12,8 @@
   const tabs = [
     ['all', 'updates.tab_all'],
     ['pending', 'updates.tab_pending'],
+    ['snoozed', 'updates.tab_snoozed'],
+    ['skipped', 'updates.tab_skipped'],
     ['failed', 'updates.tab_failed'],
     ['watching', 'updates.tab_watching'],
     ['ok', 'updates.tab_ok'],

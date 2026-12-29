@@ -227,5 +227,7 @@
   "webhooks.renew_title": "Nouveau jeton pour {name} ?",
   "webhooks.renew_text": "Le jeton actuel cesse de fonctionner tout de suite.",
   "settings.push.testFailed_one": "Envoi en échec pour {count} appareil. Voir le journal de Dozy.",
-  "webhooks.name_required": "Donne un nom au webhook."
+  "webhooks.name_required": "Donne un nom au webhook.",
+  "format.pill.skipped": "Sautée",
+  "format.pill.snoozed": "Reportée"
 }

@@ -15,7 +15,12 @@
     {#each updates as update (update.id)}
       <tr data-open="true">
         <td><b><Link href={`/update/${update.id}`}>{update.name}</Link></b></td>
-        <td><Pill status={update.status} /></td>
+        <td>
+          <Pill status={update.status} />
+          {#if update.status === 'snoozed' && update.defer_until}
+            <span class="sub">{when(update.defer_until)}</span>
+          {/if}
+        </td>
         <td data-l={t('common.version')} class="mono">{update.version}</td>
         <td data-l={t('common.when')}>{when(update.applied_at)}</td>
       </tr>

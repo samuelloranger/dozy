@@ -38,6 +38,9 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
   verdict backed by health checks or probes. The default final checkpoint is 23 hours after apply.
 - **Keeps recovery close.** Preserves the previous image for rollback. Stateful services require a
   recent dump before an update can apply.
+- **Defers on purpose.** Skip a version permanently (a newer one is still proposed),
+  snooze an update for 1, 7 or 30 days, or pin a service until a date at most 90 days out —
+  each reversible and journaled, with a reminder before a pin expires.
 - **Records every decision.** Applies, holds, rollbacks, deploys and settings changes are
   journaled with who decided, when, why, and which guards were overridden — on each update's
   page and in the Decisions tab. Entries are kept for a year and never carry a secret.

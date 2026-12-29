@@ -57,11 +57,13 @@
     }
   }
 
-  async function hold(id) {
+  // The dated snooze is the default defer action; other lengths and skip
+  // live on the update page, one tap away through "View and decide".
+  async function snoozeWeek(id) {
     holding = id;
     try {
-      await apiPost(`/api/update/${id}/hold`);
-      toast(t('home.held'));
+      await apiPost(`/api/update/${id}/snooze`, { days: 7 });
+      toast(t('home.snoozed_toast'));
       triggerRefresh(0);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
@@ -127,15 +129,34 @@
                 class="btn"
                 type="button"
                 disabled={holding === item.id}
-                onclick={() => hold(item.id)}
+                onclick={() => snoozeWeek(item.id)}
               >
-                {#if holding === item.id}{t('home.holding')}{:else}{t('home.hold')}{/if}
+                {#if holding === item.id}{t('home.snoozing')}{:else}{t('home.snooze_week')}{/if}
               </button>
             {/if}
           </div>
         </article>
       {/each}
     </section>
+  {/snippet}
+
+  {#snippet pinsCard()}
+    {#if data.pins_expiring?.length}
+      <section class="card">
+        <header><h2>{t('home.pins_heading')}</h2><span>{t('home.pins_note')}</span></header>
+        <dl class="kv">
+          {#each data.pins_expiring as pin (pin.key)}
+            <div>
+              <dt><Link href={`/service/${pin.key}`}>{pin.name}</Link></dt>
+              <dd>
+                <span class="pill warn">{t('service.pin_until', { time: when(pin.until) })}</span>
+                {#if pin.reason}<span class="sub">{pin.reason}</span>{/if}
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      </section>
+    {/if}
   {/snippet}
 
   {#snippet deploysCard()}
@@ -235,6 +256,7 @@
           <UpdateTable updates={data.recent.items} />
         </section>
       {/if}
+      {@render pinsCard()}
       <details class="home-details">
         <summary>{t('home.all_clear_details')}</summary>
         <div class="stack">
@@ -250,6 +272,7 @@
          them below the fold on mobile. -->
     <div class="stack">
       {@render attentionCard()}
+      {@render pinsCard()}
       {@render scheduledCard()}
       {@render deploysCard()}
       {@render verdictsCard()}

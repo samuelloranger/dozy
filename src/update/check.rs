@@ -25,6 +25,11 @@ pub enum Mode {
 /// Look for new images, on every service or on one.
 pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String>> {
     let _running = app.running.try_lock().map_err(|_| anyhow!("{}", s().err_check_running))?;
+    // What the clock ended is proposed again before looking for anything new.
+    // A dry run records nothing, expiries included.
+    if mode != Mode::DryRun {
+        super::expire_deferrals(app)?;
+    }
     if mode != Mode::DryRun
         && let Err(e) = crate::sources::revalidate(app, only, true).await
     {
@@ -64,6 +69,11 @@ pub async fn run(app: &App, mode: Mode, only: Option<&str>) -> Result<Vec<String
         if lane(app, c) == Lane::Never || watched.contains(key) {
             continue;
         }
+        // Pinned until its date (#6): nothing is proposed or applied, and the
+        // lane underneath is untouched for when the pin lapses.
+        if super::pinned(app, key)?.is_some() {
+            continue;
+        }
         match check(app, c, &mut declared, mode).await {
             Ok(Some(line)) => report.push(line),
             Ok(None) => {}
@@ -91,8 +101,12 @@ async fn catch_up(
         if only.is_some_and(|k| !keys.iter().any(|key| key == k)) {
             continue;
         }
-        // Deploying recreates them all: one service the owner excluded holds back the whole hook.
+        // Deploying recreates them all: one service the owner excluded — or
+        // pinned until a date — holds back the whole hook.
         if keys.iter().any(|k| containers.get(k).is_some_and(|c| lane(app, c) == Lane::Never)) {
+            continue;
+        }
+        if keys.iter().any(|k| super::pinned(app, k).ok().flatten().is_some()) {
             continue;
         }
         let mut newer = false;
@@ -209,6 +223,11 @@ async fn check(
     if app.store.is_refused(&key, &new.id)? {
         return Ok(None);
     }
+    // Snoozed for this exact image: it reappears on its own at expiry, and
+    // checking again must not resurrect it early as a duplicate proposal.
+    if app.store.snoozed_for(&key, &new.id)?.is_some() {
+        return Ok(None);
+    }
     // The same image seen again keeps its age and its summary.
     let known = app.store.pending_for(&key)?.filter(|p| p.to_image == new.id);
     let mut u = known.clone().unwrap_or_else(|| found(c, old, new, by_digest));
@@ -257,13 +276,15 @@ async fn decide(app: &App, c: &Container, mut u: Update, arrow: &str, mode: Mode
         },
         (_, verdict) => {
             let reason = verdict.err().unwrap_or("found on request");
+            if !app.store.keep_waiting(u.id, reason, now())? {
+                return Ok(None); // skipped or snoozed meanwhile
+            }
             // Journal the wait once per change, not on every check: the brain
             // holding for breaking changes is its decision, the rest is policy.
             if u.status != "pending" || u.reason.as_deref() != Some(reason) {
                 let actor = if matches!(reason, "breaking changes" | "no summary") { Actor::brain() } else { Actor::system() };
                 journal(app, NewDecision::new(action::WAIT, actor).update(u.id, &key).reason(reason));
             }
-            app.store.set_status(u.id, "pending", Some(reason), now())?;
             Ok(Some(format!("{key} {arrow}: waiting ({reason})")))
         }
     }

@@ -227,5 +227,7 @@
   "webhooks.renew_title": "New token for {name}?",
   "webhooks.renew_text": "The current token stops working at once.",
   "settings.push.testFailed_one": "Sending failed for {count} device. See Dozy's log.",
-  "webhooks.name_required": "Give the webhook a name."
+  "webhooks.name_required": "Give the webhook a name.",
+  "format.pill.skipped": "Skipped",
+  "format.pill.snoozed": "Snoozed"
 }

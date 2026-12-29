@@ -217,6 +217,24 @@ lane = "ask"
   await Bun.sleep(8000);
   check("check now records without applying", (await running("dozye2e", "ondemand")).image === old.ondemand && latest("dozye2e/ondemand")?.status === "pending", latest("dozye2e/ondemand"));
 
+  // --- a pinned service stays where it is, whatever is asked ---
+  const tomorrow = Math.floor(Date.now() / 1000) + 86_400;
+  const held = latest("dozye2e/ondemand");
+  check("a service is pinned", (await post("/api/service/dozye2e/ondemand/pin", token_, { until: tomorrow, reason: "freeze" })).status === 204);
+  const offered = (await read(`/api/update/${held.id}`)).actions;
+  check("the page offers no apply for a pinned service", !offered.includes("apply") && offered.includes("skip"), offered);
+  await post(`/api/update/${held.id}/apply`, token_);
+  await Bun.sleep(3000);
+  check("approving does not update a pinned service", (await running("dozye2e", "ondemand")).image === old.ondemand && latest("dozye2e/ondemand")?.status === "pending", latest("dozye2e/ondemand"));
+  const forced = await post(`/api/update/${held.id}/force`, token_, { guards: [] });
+  check("nor does forcing it", forced.status === 422, forced.status);
+  await post("/api/service/dozye2e/pinned/pin", token_, { until: tomorrow });
+  check("a tag bump is refused while pinned", (await post("/api/service/dozye2e/pinned/bump", token_, { tag: "1.1.0" })).status === 422);
+  await post("/api/service/dozye2e/pinned/unpin", token_);
+  await post("/api/service/dozye2e/ondemand/unpin", token_);
+  const pins = ((await read("/api/decisions?limit=500&action=pin")).decisions as any[]).map((d) => d.reason);
+  check("the pin's date and words are both on the record", pins.some((r) => /^pin until \d{4}-\d{2}-\d{2} — freeze$/.test(r)), pins);
+
   // --- manually bumping a written tag ---
   const pinnedService = await read("/api/service/dozye2e/pinned");
   check("service page proposes the newer pinned tag", pinnedService.newer?.current === "1.0.0" && pinnedService.newer?.latest === "1.1.0", pinnedService.newer);

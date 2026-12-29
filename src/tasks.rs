@@ -74,6 +74,9 @@ async fn observer(app: Arc<App>) -> Result<()> {
         if let Err(e) = daily(&app).await {
             eprintln!("digest: {e:#}");
         }
+        // Outside the observer lock: a slow notification channel must not
+        // hold back an apply. Once per pin, inside its last week.
+        update::remind_expiring_pins(&app).await;
         let interval = config::duration(&app.config().interval)?;
         tokio::select! {
             _ = tokio::time::sleep(interval) => {}

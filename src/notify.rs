@@ -51,6 +51,10 @@ pub fn reason(code: &str) -> &str {
         "shutting down" => s.reason_shutting_down,
         "asked by the owner" => s.reason_asked,
         "failed" => s.reason_failed,
+        "skipped" => s.reason_skipped,
+        "snoozed" => s.reason_snoozed,
+        "snooze expired" => s.reason_snooze_expired,
+        "pinned" => s.reason_pinned,
         other => other,
     }
 }
@@ -170,7 +174,9 @@ fn clip(text: &str, max: usize) -> String {
 /// Title, text and priority of the daily message.
 pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
     // Finished one-shot jobs are part of an application's update, not news of their own.
-    let updates: Vec<Update> = updates.iter().filter(|u| !matches!(u.status.as_str(), "done" | "superseded")).cloned().collect();
+    // Skipped and snoozed updates were deferred on purpose: not digest news.
+    let updates: Vec<Update> =
+        updates.iter().filter(|u| !matches!(u.status.as_str(), "done" | "superseded" | "skipped" | "snoozed")).cloned().collect();
     let updates = updates.as_slice();
     let with = |status: &str| updates.iter().filter(|u| u.status == status).collect::<Vec<_>>();
     let mut failed = with("failed");
@@ -249,6 +255,17 @@ pub async fn digest(app: &App, now: i64) -> Result<()> {
             }).collect();
         message.push_str(&format!("\n{}", fill(s().digest_new_versions, &[("list", list.join(", "))])))
     }
+    // The reminder before a pin expires also rides the daily digest.
+    let expiring: Vec<String> = app
+        .store
+        .pins(now)?
+        .into_iter()
+        .filter(|p| p.until <= now + 7 * 86400)
+        .map(|p| format!("{} ({})", name(&p.key), crate::update::date_of(p.until)))
+        .collect();
+    if !expiring.is_empty() {
+        message.push_str(&format!("\n{}", fill(s().digest_pins_expiring, &[("list", expiring.join(", "))])));
+    }
     let failed_deploys = app.store.deploys(since)?.iter().filter(|d| d.outcome.as_deref() == Some("failed")).count();
     if failed_deploys > 0 {
         message.push_str(&format!("\n{}", fill(s().digest_failed_deploys, &[("n", failed_deploys.to_string())])));
@@ -291,6 +308,15 @@ mod tests {
         assert!(text.find("• b 1 → 2").unwrap() < text.find("• a 1 → 2").unwrap());
         assert!(compose(&[], false).1.contains("No updates"));
     }
+}
+
+/// A pin expires within the week: remind before updates follow the lane again.
+pub async fn pin_expiring(app: &App, pin: &crate::store::Pin) -> Result<()> {
+    let message = fill(
+        s().notify_pin_expiring,
+        &[("name", name(&pin.key).to_string()), ("date", crate::update::date_of(pin.until))],
+    );
+    send(app, s().notify_pin_expiring_title, &message, 3, "/services").await
 }
 
 /// A newer Dozy exists. Notification only: applying waits for the owner's approval.

@@ -54,6 +54,7 @@ pub(super) fn row(u: &Update) -> Value {
         "state": u.status,
         "status": if u.scheduled() { "scheduled" } else { &u.status },
         "applied_at": u.applied_at,
+        "defer_until": u.defer_until,
     })
 }
 

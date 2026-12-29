@@ -44,6 +44,9 @@ pub async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Con
     if lane(app, c) == Lane::Never || app.config().services.get(&u.key).is_some_and(|s| s.ignore) {
         bail!("excluded");
     }
+    if super::pinned(app, &u.key)?.is_some() {
+        bail!("pinned");
+    }
     Ok((u, containers))
 }
 
@@ -97,7 +100,13 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<
     let project = Project::from(c);
     let services = with_dependents(&containers, c);
     let change = Change { project: project.clone(), services: services.iter().map(|s| s.to_string()).collect() };
-    app.store.start_applying(id, &serde_json::to_string(&change)?, now())?;
+    // A pin, a skip or a snooze may have come while the image was fetched.
+    if super::pinned(app, &u.key)?.is_some() {
+        bail!("pinned");
+    }
+    if !app.store.start_applying(id, &serde_json::to_string(&change)?, now())? {
+        bail!("not waiting");
+    }
     let switched = switch_update(&project, &u, true, &services).await;
     let after = remember(app, &project.name, &services).await;
     if !landed(after.as_ref().ok().and_then(|a| a.get(&u.key)), &u.to_image, switched.is_ok()) {

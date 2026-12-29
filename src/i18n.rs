@@ -73,6 +73,10 @@ strings! {
     reason_shutting_down: "Dozy is restarting, try again in a moment", "Dozy redémarre, réessaie dans un instant";
     reason_asked: "at your request", "à ta demande";
     reason_failed: "failed", "échec";
+    reason_skipped: "this version was skipped", "cette version a été sautée";
+    reason_snoozed: "snoozed, it will be proposed again on its own", "reportée, elle sera reproposée d’elle-même";
+    reason_snooze_expired: "the snooze ended", "le report est terminé";
+    reason_pinned: "service pinned until its date", "service épinglé jusqu’à sa date";
 
     // Notifications (ntfy and Web Push share these).
     notify_update_failed_title: "Dozy: an update failed", "Dozy : une mise à jour a échoué";
@@ -88,6 +92,8 @@ strings! {
     notify_deploy_ok: "{name} is healthy.", "{name} est en santé.";
     notify_deploy_failed_title: "Dozy: deployment failed", "Dozy : déploiement en échec";
     notify_push_failed: "push: {n} failed", "push : {n} en échec";
+    notify_pin_expiring_title: "Dozy: a pin expires soon", "Dozy : une épingle expire bientôt";
+    notify_pin_expiring: "{name} is pinned until {date}. After that, updates follow its lane again; the lane itself never changed.", "{name} est épinglé jusqu’au {date}. Ensuite, les mises à jour suivront de nouveau sa voie ; la voie elle-même n’a jamais changé.";
     push_test_title: "Dozy: test notification", "Dozy : notification de test";
     push_test_body: "Notifications work on this device.", "Les notifications fonctionnent sur cet appareil.";
 
@@ -106,6 +112,7 @@ strings! {
     digest_new_versions: "New versions (to change in the compose file): {list}", "Nouvelles versions (à changer dans le compose) : {list}";
     digest_major: " (major)", " (majeure)";
     digest_failed_deploys: "Failed deployments: {n}.", "Déploiements en échec : {n}.";
+    digest_pins_expiring: "Pins expiring soon: {list}", "Épingles qui expirent bientôt : {list}";
 
     // API errors shown in the interface.
     api_page_unavailable: "Page unavailable. See Dozy's log.", "Page indisponible. Voir le journal de Dozy.";
@@ -115,6 +122,9 @@ strings! {
     api_not_waiting: "This update is no longer waiting.", "Cette mise à jour n’est plus en attente.";
     api_guards_changed: "The guards changed since this was shown: look again.", "Les protections ont changé depuis l’affichage : regarde à nouveau.";
     api_unknown_service: "Unknown service.", "Service inconnu.";
+    api_snooze_days: "Snooze for 1, 7 or 30 days.", "Reporte de 1, 7 ou 30 jours.";
+    api_pin_until: "A pin needs an expiry date in the future.", "Une épingle a besoin d’une date d’expiration future.";
+    api_pin_too_long: "A pin lasts at most 90 days. For longer, use the never lane.", "Une épingle dure au plus 90 jours. Pour plus long, utilise la voie « jamais ».";
     api_notes_source: "The notes source is written owner/repo.", "La source des notes s’écrit owner/repo.";
     api_notifications_unavailable: "Notifications unavailable.", "Notifications indisponibles.";
     api_invalid_subscription: "Invalid notification subscription.", "Abonnement aux notifications invalide.";
@@ -151,6 +161,9 @@ strings! {
     err_previous_gone: "the previous image is gone", "l’ancienne image n’est plus là";
     err_no_service: "no service {key}", "aucun service {key}";
     err_update_is: "update {id} is {status}", "la mise à jour {id} est {status}";
+    err_newer_waiting: "a newer update of this service already waits; decide that one instead", "une mise à jour plus récente de ce service attend déjà ; décide celle-là";
+    err_service_pinned: "{key} is pinned until {date}; unpin it first", "{key} est épinglé jusqu’au {date} ; retire l’épingle d’abord";
+    err_no_pin: "{key} is not pinned", "{key} n’est pas épinglé";
     err_unknown_webhook: "unknown webhook", "webhook inconnu";
     err_not_healthy: "not healthy after 3 minutes: {services}", "pas en santé après 3 minutes : {services}";
     err_not_running: "the service is not running", "le service ne roule pas";

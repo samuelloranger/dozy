@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> Reply {
+    // An expired snooze reappears on its own, even if this page wakes first.
+    update::expire_deferrals(&app)?;
     let Some(u) = app.store.update(id)? else {
         return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_update));
     };
@@ -41,6 +43,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
             .collect::<Vec<Value>>()
     });
     let excluded = matches!(u.status.as_str(), "pending" | "held") && excluded(&app, &u).await;
+    let pinned = update::pinned(&app, &u.key)?.is_some();
     let data = json!({
         "id": u.id,
         "name": name(&u.key),
@@ -48,7 +51,9 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "state": u.status,
         "status": if u.scheduled() { "scheduled" } else { &u.status },
         "busy": busy,
-        "actions": if busy { Vec::new() } else { actions(&app, &u, previous, excluded) },
+        "defer_until": u.defer_until,
+        "snooze_days": update::SNOOZE_DAYS,
+        "actions": if busy { Vec::new() } else { actions(&app, &u, previous, excluded || pinned) },
         "reason": u.reason.as_deref().map(reason),
         "last_error": u.last_error.as_deref().filter(|_| !busy).map(reason),
         "summary": u.summary,
@@ -69,21 +74,28 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "guards": if matches!(u.status.as_str(), "pending" | "held") { update::guards(&app, &u) } else { Vec::new() },
         "maturing_seconds": update::maturing_seconds(&app, &u),
         "hard_stops": hard_stops(&app, &u, excluded),
+        "pinned": pinned && matches!(u.status.as_str(), "pending" | "held"),
         "decisions": app.store.decisions(Some(u.id), None, None, 50)?.iter().map(super::history::decision).collect::<Vec<_>>(),
     });
     reply(&app, data)
 }
 
-/// The actions that fit the state of the update.
+/// The actions that fit the state of the update. The dated snooze is the
+/// default defer action (#5); the indefinite hold stays reachable through
+/// the API/CLI and its release, but the page no longer offers it. A skipped
+/// or snoozed update offers no apply: it must be proposed again first, so
+/// the backup and never-lane hard stops keep their meaning.
 fn actions(app: &App, u: &Update, previous: bool, excluded: bool) -> Vec<&'static str> {
     let stale = app.config().backup_command.is_some()
         && update::stateful(app, &u.key)
         && !update::backup_fresh(app, &u.key);
     match u.status.as_str() {
-        "pending" if excluded => vec!["hold"],
-        "held" if excluded => vec!["release"],
-        "pending" => vec![if stale { "backup" } else { "apply" }, "hold"],
-        "held" => vec![if stale { "backup" } else { "apply" }, "release"],
+        "pending" if excluded => vec!["snooze", "skip"],
+        "held" if excluded => vec!["release", "snooze", "skip"],
+        "pending" => vec![if stale { "backup" } else { "apply" }, "snooze", "skip"],
+        "held" => vec![if stale { "backup" } else { "apply" }, "release", "snooze", "skip"],
+        "snoozed" => vec!["unsnooze", "skip"],
+        "skipped" => vec!["unskip"],
         "watching" | "failed" | "ok" | "untested" if previous => vec!["rollback"],
         _ => Vec::new(),
     }
@@ -221,6 +233,85 @@ pub(super) async fn force(
     });
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(serde::Deserialize, Default)]
+pub(super) struct DeferBody {
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    days: Option<i64>,
+}
+
+/// Shared shape of skip/unskip/snooze/unsnooze (#4, #5): CSRF like every
+/// POST, human actor from the proxy identity, optional journaled reason,
+/// refusals answered as 422 with the reason instead of a bare failure.
+async fn defer(
+    app: Arc<App>,
+    id: i64,
+    headers: HeaderMap,
+    body: Option<Json<DeferBody>>,
+    what: &str,
+) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    if app.store.update(id)?.is_none() {
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_update));
+    }
+    let actor = actor(&app, &headers);
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let outcome = match what {
+        "skip" => update::skip(&app, id, actor, body.reason),
+        "unskip" => update::unskip(&app, id, actor, body.reason),
+        // A missing `days` is refused by the same validation as a wrong one.
+        "snooze" => update::snooze(&app, id, body.days.unwrap_or(0), actor, body.reason),
+        _ => update::unsnooze(&app, id, actor, body.reason),
+    };
+    Ok(match outcome {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}")),
+    })
+}
+
+/// POST /api/update/{id}/skip {reason?} — refuse this version permanently.
+pub(super) async fn skip(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    body: Option<Json<DeferBody>>,
+) -> Reply {
+    defer(app, id, headers, body, "skip").await
+}
+
+/// POST /api/update/{id}/unskip {reason?} — propose a skipped version again.
+pub(super) async fn unskip(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    body: Option<Json<DeferBody>>,
+) -> Reply {
+    defer(app, id, headers, body, "unskip").await
+}
+
+/// POST /api/update/{id}/snooze {days, reason?} — 1, 7 or 30 days.
+pub(super) async fn snooze(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    body: Option<Json<DeferBody>>,
+) -> Reply {
+    defer(app, id, headers, body, "snooze").await
+}
+
+/// POST /api/update/{id}/unsnooze {reason?} — propose it again now.
+pub(super) async fn unsnooze(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    body: Option<Json<DeferBody>>,
+) -> Reply {
+    defer(app, id, headers, body, "unsnooze").await
 }
 
 #[cfg(test)]

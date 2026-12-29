@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
-  import { word } from '../lib/format.js';
+  import { when, word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
   import { filterSortServices } from '../lib/search.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
@@ -77,6 +77,7 @@
   function remarksOf(s) {
     const remarks = [];
     if (s.newer) remarks.push(['pill warn', t('services.newer_available', { version: s.newer })]);
+    if (s.pin_until) remarks.push([s.pin_expiring_soon ? 'pill warn' : 'pill', t('services.pinned_until', { time: when(s.pin_until) })]);
     if (s.state !== 'running') remarks.push(['pill neg', word(s.state)]);
     if (s.proof !== 'probe' && s.proof !== 'healthcheck') remarks.push(['pill warn', t('services.no_proof')]);
     if (!s.repo && s.source_kind !== 'local' && s.source_kind !== 'pinned') {

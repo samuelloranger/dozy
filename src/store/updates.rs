@@ -11,7 +11,7 @@ impl Store {
     pub fn add_update(&self, old: &Known, new: &Container, applied_at: i64, now: i64) -> Result<i64> {
         let db = self.db();
         db.execute(
-            "UPDATE updates SET status='superseded', decided_at=?2 WHERE key=?1 AND status IN ('watching','pending')",
+            "UPDATE updates SET status='superseded', decided_at=?2, defer_until=NULL WHERE key=?1 AND status IN ('watching','pending','snoozed')",
             params![new.key(), now],
         )?;
         db.execute(
@@ -53,7 +53,7 @@ impl Store {
     pub fn add_bump(&self, u: &Update, now: i64) -> Result<i64> {
         let db = self.db();
         db.execute(
-            "UPDATE updates SET status='superseded', decided_at=?2 WHERE key=?1 AND status IN ('watching','pending','held')",
+            "UPDATE updates SET status='superseded', decided_at=?2, defer_until=NULL WHERE key=?1 AND status IN ('watching','pending','held','snoozed')",
             params![u.key, now],
         )?;
         db.execute(
@@ -97,13 +97,25 @@ impl Store {
 
     /// Where the project lives, kept so that an interrupted change can be finished or undone
     /// even if the container is gone.
-    pub fn start_applying(&self, id: i64, project: &str, now: i64) -> Result<()> {
-        self.db().execute(
-            "UPDATE updates SET status='applying', reason=NULL, last_error=NULL, decided_at=?3, project=?2 WHERE id=?1",
+    /// False when it no longer waits: skipped or snoozed while the apply was preparing.
+    pub fn start_applying(&self, id: i64, project: &str, now: i64) -> Result<bool> {
+        let claimed = self.db().execute(
+            "UPDATE updates SET status='applying', reason=NULL, last_error=NULL, decided_at=?3, project=?2
+             WHERE id=?1 AND status IN ('pending','held')",
             params![id, project, now],
         )?;
         self.changed();
-        Ok(())
+        Ok(claimed > 0)
+    }
+
+    /// Records why it waits, unless someone decided otherwise while the notes were read.
+    pub fn keep_waiting(&self, id: i64, reason: &str, now: i64) -> Result<bool> {
+        let kept = self.db().execute(
+            "UPDATE updates SET reason=?2, decided_at=?3 WHERE id=?1 AND status='pending'",
+            params![id, reason, now],
+        )?;
+        self.changed();
+        Ok(kept > 0)
     }
 
     pub fn project_of(&self, id: i64) -> Result<Option<String>> {
@@ -122,13 +134,29 @@ impl Store {
     }
 
     pub fn waiting(&self) -> Result<Vec<Update>> {
-        self.query("WHERE status IN ('pending','held') ORDER BY id DESC", [])
+        self.query("WHERE status IN ('pending','held','snoozed') ORDER BY id DESC", [])
     }
 
-    /// Images that were refused or rolled back: never proposed again on their own.
+    /// Deliberately deferred updates, however old: a skip is permanent until
+    /// undone, so history must keep showing it past the usual week.
+    pub fn deferred(&self) -> Result<Vec<Update>> {
+        self.query("WHERE status IN ('snoozed','skipped') ORDER BY id DESC", [])
+    }
+
+    /// The snoozed row for this exact image, if the owner deferred it.
+    pub fn snoozed_for(&self, key: &str, image_id: &str) -> Result<Option<Update>> {
+        Ok(self
+            .query("WHERE key=?1 AND to_image=?2 AND status='snoozed' ORDER BY id DESC LIMIT 1", params![key, image_id])?
+            .into_iter()
+            .next())
+    }
+
+    /// Images refused (held aside, skipped) or rolled back: never proposed
+    /// again on their own. A newer image is a different row and is proposed
+    /// normally; unskipping is the only way back for a skipped one.
     pub fn is_refused(&self, key: &str, image_id: &str) -> Result<bool> {
         let found: i64 = self.db().query_row(
-            "SELECT count(*) FROM updates WHERE key=?1 AND to_image=?2 AND status IN ('held','rolled_back')",
+            "SELECT count(*) FROM updates WHERE key=?1 AND to_image=?2 AND status IN ('held','skipped','rolled_back')",
             params![key, image_id],
             |r| r.get(0),
         )?;

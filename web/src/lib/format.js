@@ -54,6 +54,8 @@ export function pill(status) {
     superseded: ['pill', 'format.pill.superseded'],
     pending: ['pill warn', 'format.pill.pending'],
     held: ['pill', 'format.pill.held'],
+    snoozed: ['pill', 'format.pill.snoozed'],
+    skipped: ['pill', 'format.pill.skipped'],
     applying: ['pill', 'format.pill.applying'],
     rolled_back: ['pill neg', 'format.pill.rolledBack'],
     done: ['pill', 'format.pill.done'],

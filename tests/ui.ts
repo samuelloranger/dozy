@@ -335,7 +335,7 @@ try {
   await view("restart confirm", "/service/demo/nginx/restart", ["Redémarrer demo/nginx ?", "Annuler"]);
   await waitFor("restart button ready", "document.querySelector('button.primary')?.disabled === false");
   await view("update detail", "/update/2", ["Ce qui change", "Corrige un bug.", "Points de contrôle", "Réussi", "demo/db"]);
-  await view("pending detail", "/update/1", ["Ce qui change", "Nouvelle version avec migration.", "Appliquer cette version", "Garder en attente"]);
+  await view("pending detail", "/update/1", ["Ce qui change", "Nouvelle version avec migration.", "Appliquer cette version", "Reporter"]);
   await view("missing update", "/update/999", ["Impossible de charger cette page", "Mise à jour inconnue."]);
   await view("settings", "/settings", ["Réglages", "Mises à jour", "Résumeur", "Notifications"], ["Enregistrer", "redémarre"]);
   await view("advanced settings", "/settings#advanced", ["Avancé", "dozy.toml"]);

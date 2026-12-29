@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
-  import { apiGet, apiPost, app, navigate, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
-  import { word } from '../lib/format.js';
+  import { apiGet, apiPost, app, navigate, setSaved, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
+  import { when, word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import ErrorBox from '../lib/ErrorBox.svelte';
@@ -31,6 +31,11 @@
   let bumping = $state(false);
   let bumpError = $state('');
   let bumpDialog = $state(null);
+  let pinDialog = $state(false);
+  let pinDate = $state('');
+  let pinReason = $state('');
+  let pinError = $state('');
+  let pinning = $state(false);
   let formError = $state('');
   let formLoaded = false;
   let snapshot = $state(null);
@@ -130,6 +135,62 @@
     formError = '';
   }
 
+  const pinMaxDays = $derived(data?.pin_max_days ?? 90);
+
+  function dateInputValue(daysFromNow) {
+    const date = new Date(Date.now() + daysFromNow * 86400000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  function askPin() {
+    pinDate = dateInputValue(30);
+    pinReason = '';
+    pinError = '';
+    pinDialog = true;
+  }
+
+  async function confirmPin() {
+    if (pinning) return;
+    // End of the chosen local day: the pin covers that whole day. The
+    // server caps a pin at exactly max days from now, so a date max days
+    // out clamps to that cap instead of rejecting its own preset.
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const cap = nowSeconds + pinMaxDays * 86400;
+    let until = Math.floor(new Date(`${pinDate}T23:59:59`).getTime() / 1000);
+    if (pinDate && pinDate <= dateInputValue(pinMaxDays) && until > cap) until = cap;
+    if (!pinDate || !Number.isFinite(until) || until <= nowSeconds || until > cap) {
+      pinError = t('service.pin_invalid_date', { max: pinMaxDays });
+      return;
+    }
+    pinning = true;
+    pinError = '';
+    try {
+      await apiPost(`${apiBase}/pin`, { until, reason: pinReason.trim() || undefined });
+      pinDialog = false;
+      toast(t('service.toast_pin', { time: when(until) }));
+      triggerRefresh(0);
+    } catch (e) {
+      pinError = e instanceof Error ? e.message : String(e);
+    } finally {
+      pinning = false;
+    }
+  }
+
+  async function unpin() {
+    if (pinning) return;
+    pinning = true;
+    try {
+      await apiPost(`${apiBase}/unpin`, {});
+      toast(t('service.toast_unpin'));
+      triggerRefresh(0);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      pinning = false;
+    }
+  }
+
   async function save(event) {
     event.preventDefault();
     if (saving) return;
@@ -212,9 +273,13 @@
           <p class="alert" role="alert">{bumpError}</p>
         {/if}
         <div class="btns actions">
-          <button class="btn primary" type="button" disabled={bumping} onclick={askBump}>
+          {#if data.pin}
+            <p class="note">{t('service.bump_pinned')}</p>
+          {:else}
+            <button class="btn primary" type="button" disabled={bumping} onclick={askBump}>
             {#if bumping}{t('service.bump_downloading')}{:else}{t('service.bump_to', { version: data.newer.latest })}{/if}
           </button>
+          {/if}
           {#if data.pending}
             <Link href={`/update/${data.pending.id}`} class="btn">{t('service.view_update')}</Link>
           {/if}
@@ -235,6 +300,25 @@
               <option {value}>{t(text)}</option>
             {/each}
           </select>
+        </div>
+        <div class="f">
+          <span><b>{t('service.pin_label')}</b></span>
+          <span class="note">{t('service.pin_hint', { max: pinMaxDays })}</span>
+          <span class="pin-row">
+            {#if data.pin}
+              <span class={data.pin.expiring_soon ? 'pill warn' : 'pill'}>
+                {t('service.pin_until', { time: when(data.pin.until) })}
+              </span>
+              {#if data.pin.expiring_soon}<span class="pill warn">{t('service.pin_expiring_soon')}</span>{/if}
+              {#if data.pin.reason}<span class="note">{data.pin.reason}</span>{/if}
+              <button class="btn" type="button" disabled={pinning} onclick={askPin}>{t('service.pin_button')}</button>
+              <button class="btn" type="button" disabled={pinning} onclick={unpin}>
+                {#if pinning}{t('service.unpin_running')}{:else}{t('service.unpin')}{/if}
+              </button>
+            {:else}
+              <button class="btn" type="button" disabled={pinning} onclick={askPin}>{t('service.pin_button')}</button>
+            {/if}
+          </span>
         </div>
         <div class="f">
           <label for="probe">{t('service.probe_label')}</label>
@@ -279,6 +363,36 @@
       {/if}
     </section>
   </div>
+
+  {#if pinDialog}
+    <ConfirmDialog
+      title={t('service.dialog_pin_title', { name: data.name })}
+      text={t('service.dialog_pin_text', { max: pinMaxDays })}
+      confirmLabel={pinning ? t('service.pin_running') : t('service.pin_confirm')}
+      confirmDisabled={pinning}
+      onconfirm={confirmPin}
+      oncancel={() => (pinDialog = false)}
+    >
+      <div class="btns">
+        {#each [7, 30, 90] as days (days)}
+          <button class="btn" type="button" onclick={() => (pinDate = dateInputValue(days))}>
+            {t('service.pin_preset_days', { days })}
+          </button>
+        {/each}
+      </div>
+      <label class="f">
+        <span>{t('service.pin_date_label')}</span>
+        <input type="date" bind:value={pinDate} min={dateInputValue(1)} max={dateInputValue(pinMaxDays)} />
+      </label>
+      <label class="f">
+        <span>{t('service.pin_reason_label')}</span>
+        <input type="text" bind:value={pinReason} maxlength="500" placeholder={t('service.pin_reason_placeholder')} />
+      </label>
+      {#if pinError}
+        <p class="alert" role="alert">{pinError}</p>
+      {/if}
+    </ConfirmDialog>
+  {/if}
 
   {#if bumpDialog}
     <ConfirmDialog

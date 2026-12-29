@@ -35,6 +35,9 @@ pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: O
     if lane(app, &c) == Lane::Never {
         bail!("{}", s().reason_excluded);
     }
+    if let Some(pin) = super::pinned(app, &key)? {
+        bail!("{}", fill(s().err_service_pinned, &[("key", key.clone()), ("date", super::date_of(pin.until))]));
+    }
     let reference = registry::parse(&c.image_ref).ok_or_else(|| anyhow!("{}", s().err_no_tag_to_change))?;
     let tag = match requested_tag.map(str::trim).filter(|tag| !tag.is_empty()) {
         Some(tag) => tag.to_string(),
