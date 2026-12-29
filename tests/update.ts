@@ -327,12 +327,28 @@ lane = "ask"
   const saving = await csrf();
   check("a bad setting is refused", (await post("/api/settings/updates", saving, { update_at: "25:99", digest_at: "07:00", default_lane: "auto", min_age: "0s", auto_rollback: "yes" })).status === 422);
   check("a setting is saved", (await post("/api/settings/updates", saving, { update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "3d", auto_rollback: "yes" })).status === 200);
-  const exited = await Promise.race([server!.exited.then(() => true), Bun.sleep(30_000).then(() => false)]);
-  check("Dozy stops cleanly to apply it", exited);
-  start();
-  await Bun.sleep(4000);
-  check("the new setting is in force", (await read("/api/settings")).updates.min_age === "3d");
+  check("the new setting is in force at once", (await read("/api/settings")).updates.min_age === "3d");
+  await Bun.sleep(2000);
+  check("without Dozy restarting", server!.exitCode === null);
   check("the registry was asked, not pulled around", !(await allLogs()).includes("asking the registry failed"));
+
+  const delay = async () => (await read("/api/service/dozye2e/good")).settings.min_age;
+  const form = { lane: "auto", probe: "", notes: "", ignore: "no", backup: "" };
+  await post("/api/service/dozye2e/good/settings", saving, { ...form, min_age: "5d" });
+  const delayed = await delay();
+  await post("/api/service/dozye2e/good/settings", saving, { ...form, min_age: "" });
+  check("a service's own delay can be cleared", delayed === "5d" && !(await delay()), { delayed, after: await delay() });
+
+  // A save while a deploy runs must not blind it to what it is deploying.
+  const hooked = async () => ((await read("/api/updates")).deploys as any[]).filter((d) => d.name === "hook");
+  const deploysBefore = (await hooked()).length;
+  check("a deploy is accepted", (await trigger("hook", token)).status === 202);
+  await Bun.sleep(1000);
+  await post("/api/settings/general", saving, { stacks_dir: join(root, "elsewhere") });
+  await Bun.sleep(12_000);
+  const runs = await hooked();
+  check("it succeeds although the stacks directory moved meanwhile", runs.length === deploysBefore + 1 && runs.every((d) => d.outcome === "ok" || d.outcome === "unchanged"), runs);
+  await post("/api/settings/general", saving, { stacks_dir: stacks });
   if (failures) console.log(await allLogs());
 } catch (error) {
   failures++;

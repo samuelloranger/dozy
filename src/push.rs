@@ -87,14 +87,14 @@ fn payload(title: &str, message: &str, url: &str, priority: u8) -> Vec<u8> {
 
 fn click_url(app: &App, path: &str) -> String {
     let path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
-    match app.config.public_url.as_deref() {
+    match app.config().public_url.as_deref() {
         Some(base) if !base.trim().is_empty() => format!("{}{}", base.trim_end_matches('/'), path),
         _ => path,
     }
 }
 
 fn subject(app: &App) -> String {
-    app.config
+    app.config()
         .public_url
         .as_deref()
         .filter(|url| url.starts_with("https://"))

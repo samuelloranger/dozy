@@ -1,6 +1,6 @@
 //! Recreating services: moving a tag, asking compose, then reading what really runs.
 
-use super::containers;
+use super::project_containers;
 use super::edit;
 use crate::docker::{self, Container, Project};
 use crate::store::Update;
@@ -53,7 +53,7 @@ pub(super) async fn switch_update(project: &Project, u: &Update, target: bool, s
 }
 
 pub(super) async fn remember(app: &App, project: &str, services: &[&str]) -> Result<BTreeMap<String, Container>> {
-    let containers = containers(app).await?;
+    let containers = project_containers(project).await?;
     for service in services {
         if let Some(c) = containers.get(&format!("{project}/{service}")) {
             app.store.save_service(c, now())?;

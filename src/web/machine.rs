@@ -45,7 +45,8 @@ pub(super) async fn webhook(
         response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return response;
     }
-    let Some(hook) = app.config.webhooks.iter().find(|w| w.name == name) else {
+    let config = app.config();
+    let Some(hook) = config.webhooks.iter().find(|w| w.name == name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(token) = headers.get("x-dozy-token").and_then(|value| value.to_str().ok()) else {
@@ -68,7 +69,7 @@ pub(super) async fn webhook(
 
 /// Not healthy when the observer has stopped looking: what an outside monitor should ask.
 pub(super) async fn health(State(app): State<Arc<App>>) -> Response {
-    let interval = crate::config::duration(&app.config.interval).map_or(30, |d| d.as_secs() as i64);
+    let interval = crate::config::duration(&app.config().interval).map_or(30, |d| d.as_secs() as i64);
     // A long recreation holds the observer back: leave room for it.
     let limit = (interval * 10).max(900);
     match app.store.meta("last_event_at").ok().flatten().and_then(|v| v.parse::<i64>().ok()) {

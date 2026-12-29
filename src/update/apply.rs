@@ -41,7 +41,7 @@ pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<Stri
     if c.image_id != u.from_image || c.image_ref != u.image_ref {
         bail!("changed since");
     }
-    if lane(app, c) == Lane::Never {
+    if lane(app, c) == Lane::Never || app.config().services.get(&u.key).is_some_and(|s| s.ignore) {
         bail!("excluded");
     }
     Ok((u, containers))
@@ -57,7 +57,7 @@ pub async fn apply(app: &App, id: i64) -> Result<()> {
 }
 
 async fn apply_inner(app: &App, id: i64) -> Result<()> {
-    let _lock = lock(&app.config.data_dir).await?;
+    let _lock = lock(&app.config().data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
     if docker::image(&u.to_image).await.is_err() {

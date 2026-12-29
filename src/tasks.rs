@@ -26,9 +26,9 @@ fn today() -> String {
 
 /// Runs the daily update beside the observer, which keeps watching meanwhile.
 async fn update_daily(app: Arc<App>) {
-    let Some(at) = app.config.update_at.clone() else { return };
     while !app.stopping.load(Ordering::SeqCst) {
-        match due(&app, &at, "update_day") {
+        let at = app.config().update_at.clone();
+        match at.map_or(Ok(false), |at| due(&app, &at, "update_day")) {
             Ok(true) => {
                 // Marked first: a crash in the middle must not replay the run in a loop.
                 if let Err(e) = app.store.set_meta("update_day", &today()) {
@@ -49,10 +49,10 @@ async fn update_daily(app: Arc<App>) {
 
 /// Sends the daily message once its time has passed.
 async fn daily(app: &App) -> Result<()> {
-    if app.config.ntfy.is_none() && app.store.push_subscription_count()? == 0 {
+    if app.config().ntfy.is_none() && app.store.push_subscription_count()? == 0 {
         return Ok(());
     }
-    if due(app, &app.config.digest_at, "digest_day")? {
+    if due(app, &app.config().digest_at, "digest_day")? {
         notify::digest(app, now()).await?;
         app.store.set_meta("digest_day", &today())?;
     }
@@ -60,11 +60,10 @@ async fn daily(app: &App) -> Result<()> {
 }
 
 async fn observer(app: Arc<App>) -> Result<()> {
-    let interval = config::duration(&app.config.interval)?;
     loop {
         match observe::tick(&app, now()).await {
             Ok(()) => {
-                if let Some(url) = &app.config.heartbeat_url
+                if let Some(url) = &app.config().heartbeat_url
                     && let Err(e) = app.http.get(url).timeout(Duration::from_secs(10)).send().await
                 {
                     eprintln!("heartbeat: {e}");
@@ -75,7 +74,11 @@ async fn observer(app: Arc<App>) -> Result<()> {
         if let Err(e) = daily(&app).await {
             eprintln!("digest: {e:#}");
         }
-        tokio::time::sleep(interval).await;
+        let interval = config::duration(&app.config().interval)?;
+        tokio::select! {
+            _ = tokio::time::sleep(interval) => {}
+            _ = app.changed.notified() => {}
+        }
     }
 }
 
@@ -83,14 +86,13 @@ async fn observer(app: Arc<App>) -> Result<()> {
 /// The daily self-update check, when opted in: it records and notifies, never installs.
 /// Applying is the owner's approval, in Settings or with `dozy self-update`.
 async fn self_update_daily(app: Arc<App>) {
-    if !app.config.self_update_check {
-        return;
-    }
     while !app.stopping.load(Ordering::SeqCst) {
-        match due(&app, &app.config.digest_at, "self_update_day") {
+        let config = app.config();
+        let due_now = if config.self_update_check { due(&app, &config.digest_at, "self_update_day") } else { Ok(false) };
+        match due_now {
             Ok(true) => {
                 let _ = app.store.set_meta("self_update_day", &today());
-                let token = app.config.github.token.read().ok().flatten();
+                let token = app.config().github.token.read().ok().flatten();
                 match self_update::check(&app.http, token.as_deref()).await {
                     Ok(Some(available)) => {
                         let _ = app.store.set_meta("self_update_available", &available.tag);
@@ -127,7 +129,10 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
             if let Err(e) = enrich::enrich_pending(&summaries).await {
                 eprintln!("summaries: {e:#}");
             }
-            tokio::time::sleep(Duration::from_secs(300)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(300)) => {}
+                _ = summaries.enrich_again.notified() => {}
+            }
         }
     });
     tokio::spawn(update_daily(app.clone()));
@@ -139,11 +144,11 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
         r = web => r??,
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
-        _ = app.reload.notified() => {}
+        _ = app.restart.notified() => {}
     }
     // Nothing new starts; whatever is recreating a service gets to finish.
     app.stopping.store(true, Ordering::SeqCst);
     eprintln!("stopping: waiting for any change in progress");
-    let _finished = update::lock(&app.config.data_dir).await?;
+    let _finished = update::lock(&app.config().data_dir).await?;
     Ok(())
 }

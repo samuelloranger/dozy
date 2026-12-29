@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { apiGet, apiPost, app, navigate, setSaved, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
+  import { apiGet, apiPost, app, navigate, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
   import { word } from '../lib/format.js';
   import { t } from '../lib/i18n.svelte.js';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
@@ -135,7 +135,9 @@
         ignore: form.ignore,
         backup: form.backup,
       });
-      setSaved(result?.note ?? '', pageBase);
+      toast(result?.note || t('common.saved.title'));
+      formLoaded = false;
+      await load();
     } catch (e) {
       formError = e instanceof Error ? e.message : String(e);
     } finally {

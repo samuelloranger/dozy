@@ -34,7 +34,8 @@ async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
     // One backup at a time: whoever waited may find the dump already made.
     let _one = app.backup_run.lock().await;
     if !backup_fresh(app, &u.key) {
-        let command = app.config.backup_command.as_deref().context(s().err_no_backup_command)?;
+        let config = app.config();
+        let command = config.backup_command.as_deref().context(s().err_no_backup_command)?;
         if let Err(e) = take_backup(command, Duration::from_secs(1800)).await {
             // The job may cover many services: what counts is the dump of this one.
             if !backup_fresh(app, &u.key) {

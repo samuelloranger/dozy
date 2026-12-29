@@ -8,11 +8,11 @@ use anyhow::Result;
 
 /// Notes and summary of one update. Saved at each step; failures are retried later.
 pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
-    let token = app.config.github.token.read().unwrap_or_else(|e| {
+    let token = app.config().github.token.read().unwrap_or_else(|e| {
         eprintln!("GitHub token: {e:#}");
         None
     });
-    let configured = app.config.services.get(&u.key).and_then(|s| s.notes.clone());
+    let configured = app.config().services.get(&u.key).and_then(|s| s.notes.clone());
     u.attempts += 1;
     if let Some(version) = notes::rebuild(u.from_version.as_deref(), u.to_version.as_deref()) {
         u.notes_kind = Some("rebuild".into());
@@ -42,7 +42,7 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
     u.notes_kind = Some(found.kind.into());
     u.notes_url = Some(found.url);
     u.brain_error = None;
-    if app.brain.backend == Backend::None {
+    if app.brain().backend == Backend::None {
         return app.store.save_enrichment(u, true);
     }
     let request = brain::Request {
@@ -51,9 +51,9 @@ pub async fn enrich_one(app: &App, u: &mut Update) -> Result<()> {
         to: u.to_version.as_deref().unwrap_or("?"),
         notes: &found.text,
     };
-    let language = &app.config.language;
+    let language = &app.config().language;
     let _one = app.summarizing.lock().await;
-    match brain::assess(&app.brain, &app.http, &app.store, &app.config.data_dir, language, &request).await {
+    match brain::assess(&app.brain(), &app.http, &app.store, &app.config().data_dir, language, &request).await {
         Ok(a) => {
             u.summary = Some(a.summary);
             u.risk = Some(a.risk);

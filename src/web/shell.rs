@@ -34,9 +34,9 @@ pub(super) fn reply(app: &App, mut data: Value) -> Reply {
     data["shell"] = json!({
         "needs": needs(app)?,
         "checked_at": app.store.meta("last_event_at")?.and_then(|v| v.parse::<i64>().ok()),
-        "update_at": app.config.update_at,
+        "update_at": app.config().update_at,
         "csrf": csrf(),
-        "language": app.config.language,
+        "language": app.config().language,
         "self_update": {
             "current": crate::version::CURRENT,
             "available": crate::self_update::served_available(app.store.meta("self_update_available")?),

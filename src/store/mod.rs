@@ -71,7 +71,7 @@ impl Store {
     }
 
     /// Tells the open pages to read again. A missing receiver is not an error.
-    pub(super) fn changed(&self) {
+    pub(crate) fn changed(&self) {
         let _ = self.changes.send(());
     }
 
