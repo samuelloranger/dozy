@@ -293,7 +293,8 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     if !hook_name.is_empty() {
         // A new name ends up in its address; older ones stay editable and removable.
         let new = app.config().webhooks.iter().all(|w| w.name != hook_name);
-        if new && !hook_name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        let dots = matches!(hook_name, "." | ".."); // normalised away in an address
+        if new && (dots || !hook_name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))) {
             return Ok(invalid(s().api_webhook_name));
         }
         use sha2::{Digest, Sha256};

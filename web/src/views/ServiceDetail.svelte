@@ -50,7 +50,7 @@
         waitingForCheck = false;
         toast(t('service.check_done'));
       }
-      if (!formLoaded) {
+      if (!formLoaded || JSON.stringify(form) === snapshot) {
         form.lane = json.settings.lane;
         form.probe = json.settings.probe;
         form.notes = json.settings.notes;

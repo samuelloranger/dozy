@@ -51,6 +51,10 @@
     event.preventDefault();
     if (saving) return;
     const hook = { ...form, name: form.name.trim() };
+    if (!hook.name) {
+      error = t('webhooks.name_required');
+      return;
+    }
     if (hook.adding && hooks.some((existing) => existing.name === hook.name)) {
       error = t('webhooks.exists');
       return;
@@ -147,7 +151,7 @@
       <button class="btn primary" type="submit" disabled={saving}>
         {#if saving}{t('settings.saving')}{:else if form.adding}{t('webhooks.create')}{:else}{t('settings.save')}{/if}
       </button>
-      <button class="btn" type="button" disabled={saving} onclick={() => (form = null)}>{t('common.cancel')}</button>
+      <button class="btn" type="button" disabled={saving} onclick={() => { form = null; error = ''; }}>{t('common.cancel')}</button>
     </div>
   </form>
 {:else}
