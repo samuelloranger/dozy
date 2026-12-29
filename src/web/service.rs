@@ -1,7 +1,7 @@
 //! One service: its journal, its restart button and its own settings.
 
 use super::queries::source_of;
-use super::security::refused;
+use super::security::{actor, refused};
 use super::settings::{Fields, field, save_config_change, saved, table};
 use super::shell::{Reply, error, reply};
 use crate::i18n::s;
@@ -63,7 +63,7 @@ pub(super) async fn restart(State(app): State<Arc<App>>, Path((project, service)
     if let Some(no) = refused(&headers) {
         return Ok(no);
     }
-    update::restart(&app, &format!("{project}/{service}")).await?;
+    update::restart(&app, &format!("{project}/{service}"), actor(&app, &headers)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -87,7 +87,7 @@ pub(super) async fn bump(
     if !app.store.known()?.iter().any(|k| k.key == key) {
         return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_service));
     }
-    match update::bump(&app, &project, &service, form.tag.as_deref()).await {
+    match update::bump(&app, &project, &service, form.tag.as_deref(), actor(&app, &headers)).await {
         Ok(id) => reply(&app, json!({ "id": id })),
         Err(e) => Ok(error(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}"))),
     }
@@ -129,7 +129,7 @@ pub(super) async fn save_service(
     let services = table(vec![(key.as_str(), toml::Value::Table(table(values)))]);
     let change = table(vec![("services", toml::Value::Table(services))]);
     let _saving = app.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    Ok(match save_config_change(&app, change) {
+    Ok(match save_config_change(&app, change, actor(&app, &headers)) {
         Ok(()) => saved(&app, ""),
         Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, &e),
     })

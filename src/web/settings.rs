@@ -1,6 +1,6 @@
 //! The global settings and the summarizer, plus what saving them involves.
 
-use super::security::refused;
+use super::security::{actor, refused};
 use super::shell::{Failure, Reply, error, reply};
 use crate::config::{self, Backend, Brain};
 use crate::i18n::s;
@@ -53,8 +53,46 @@ fn stored_overlay(app: &App, key: &str) -> anyhow::Result<toml::Table> {
 
 /// Validates a settings-page change against the whole configuration, then
 /// persists it as the database overlay. `saved` then applies it.
-pub(super) fn save_config_change(app: &App, change: toml::Table) -> Result<(), String> {
-    store_overlay(app, &checked_overlay(app, change)?)
+pub(super) fn save_config_change(app: &App, change: toml::Table, actor: crate::store::Actor) -> Result<(), String> {
+    let before = stored_overlay(app, "config_overlay").map_err(|e| format!("{e:#}"))?;
+    let after = checked_overlay(app, change)?;
+    store_overlay(app, &after)?;
+    let mut fields = Vec::new();
+    changed(&before, &after, "", &mut fields);
+    journal_settings(app, actor, &fields);
+    Ok(())
+}
+
+/// The settings that differ, by name only: values can be secrets.
+fn changed(before: &toml::Table, after: &toml::Table, prefix: &str, out: &mut Vec<String>) {
+    let blank = |v: Option<&toml::Value>| {
+        v.is_none_or(|v| v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty))
+    };
+    let empty = toml::Table::new();
+    for key in before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>() {
+        let (old, new) = (before.get(key), after.get(key));
+        if old == new || (blank(old) && blank(new)) {
+            continue;
+        }
+        let name = format!("{prefix}{key}");
+        let table = |v: Option<&toml::Value>| v.map_or(Some(empty.clone()), |v| v.as_table().cloned());
+        match (table(old), table(new)) {
+            (Some(old), Some(new)) => changed(&old, &new, &format!("{name}."), out),
+            _ => out.push(name),
+        }
+    }
+}
+
+/// One settings-change audit entry. Best-effort, like every journal write.
+pub(super) fn journal_settings(app: &App, actor: crate::store::Actor, fields: &[String]) {
+    if fields.is_empty() {
+        return;
+    }
+    let entry = crate::store::NewDecision::new(crate::store::action::SETTINGS_CHANGE, actor)
+        .reason(fields.join(", "));
+    if let Err(e) = app.store.record_decision(&entry) {
+        eprintln!("decisions audit: {e:#}");
+    }
 }
 
 fn store_overlay(app: &App, overlay: &toml::Table) -> Result<(), String> {
@@ -195,7 +233,7 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
     }
     let change = table(pairs);
     let _saving = app.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    match save_config_change(&app, change) {
+    match save_config_change(&app, change, actor(&app, &headers)) {
         Ok(()) => saved(&app, ""),
         Err(e) => invalid(&e),
     }
@@ -342,6 +380,14 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     for (path, value) in secrets {
         crate::config::secrets::encrypt_to_file(&path, &value)?;
     }
+    let mut fields = Vec::new();
+    changed(&stored_overlay(&app, "config_overlay")?, &overlay, "", &mut fields);
+    // A token replaced in place changes no setting: name it all the same.
+    for name in ["ntfy_token", "github_token"] {
+        if !field(&form, name).is_empty() {
+            fields.push(name.to_string());
+        }
+    }
     if let Err(e) = store_overlay(&app, &overlay) {
         return Ok(invalid(&e));
     }
@@ -352,6 +398,7 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(url) = disabled_url {
         app.store.set_meta("ntfy_bound_url", &url)?;
     }
+    journal_settings(&app, actor(&app, &headers), &fields);
     Ok(saved(&app, note))
 }
 
@@ -431,8 +478,16 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
         if !key.is_empty() {
             crate::config::secrets::encrypt_to_file(&key_path, key).map_err(|e| format!("{e:#}"))?;
         }
+        let mut fields = Vec::new();
+        let before = stored_overlay(&app, "brain_overlay").map_err(|e| format!("{e:#}"))?;
+        changed(&before, &overlay, "brain.", &mut fields);
+        if !key.is_empty() {
+            fields.push("brain.api_key".to_string());
+        }
         let text = config::overlay_text(&overlay).map_err(|e| format!("{e:#}"))?;
-        app.store.set_setting("brain_overlay", &text).map_err(|e| format!("{e:#}"))
+        app.store.set_setting("brain_overlay", &text).map_err(|e| format!("{e:#}"))?;
+        journal_settings(&app, actor(&app, &headers), &fields);
+        Ok(())
     })();
     Ok(match persisted {
         Ok(()) => saved(&app, note),
@@ -503,6 +558,13 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
         Ok(binary) => binary,
         Err(e) => return invalid(&format!("{e:#}")),
     };
+    let entry = crate::store::NewDecision::new(crate::store::action::SELF_UPDATE, actor(&app, &headers))
+        .reason(format!("{} -> {}", crate::version::CURRENT, available.tag));
+    let record = || {
+        if let Err(e) = app.store.record_decision(&entry) {
+            eprintln!("decisions audit: {e:#}");
+        }
+    };
     if std::env::var_os("INVOCATION_ID").is_some() {
         if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config().listen, &available.tag, &app.config().language) {
             // No verifier, no blind restart: put the previous binary back and
@@ -510,10 +572,12 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
             let _ = crate::self_update::rollback_binary();
             return invalid(&crate::i18n::fill(s().self_update_verifier_failed, &[("error", format!("{e:#}"))]));
         }
+        record();
         let _ = app.store.set_meta("self_update_available", "");
         restart_soon(&app);
         Json(json!({ "note": s().api_self_update_restarting })).into_response()
     } else {
+        record();
         let _ = app.store.set_meta("self_update_available", "");
         Json(json!({ "note": s().api_self_update_manual_restart })).into_response()
     }

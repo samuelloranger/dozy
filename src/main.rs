@@ -151,10 +151,10 @@ async fn main() -> Result<()> {
             }
         }
         Command::Notes { repository, from, to } => commands::release_notes(&app, repository, from, to).await?,
-        Command::Apply { id } => update::apply(&app, id).await?,
-        Command::Hold { id } => update::set_held(&app, id, true)?,
-        Command::Release { id } => update::set_held(&app, id, false)?,
-        Command::Rollback { id } => update::rollback(&app, id, "asked by the owner").await?,
+        Command::Apply { id } => update::apply(&app, id, store::Actor::cli()).await?,
+        Command::Hold { id } => update::set_held(&app, id, true, store::Actor::cli())?,
+        Command::Release { id } => update::set_held(&app, id, false, store::Actor::cli())?,
+        Command::Rollback { id } => update::rollback(&app, id, "asked by the owner", store::Actor::cli()).await?,
         Command::Status => commands::status(&app)?,
         Command::TestBrain => commands::test_brain(&app).await?,
         Command::Digest { send } => commands::digest(&app, send).await?,
@@ -212,6 +212,18 @@ async fn self_update_cli(config_path: Option<&std::path::Path>, check_only: bool
         Some(config) => (config.listen, Some(config.data_dir)),
         None => ("127.0.0.1:7430".into(), None),
     };
-    println!("{}", self_update::apply_from_cli(&http, token.as_deref(), &listen, data_dir.as_deref()).await?);
+    let (outcome, installed) = self_update::apply_from_cli(&http, token.as_deref(), &listen, data_dir.as_deref()).await?;
+    // Journal what was installed, when the database is reachable from here.
+    if let Some(tag) = installed
+        && let Some(dir) = &data_dir
+        && let Ok(store) = store::Store::open(&dir.join("dozy.db"))
+    {
+        let entry = store::NewDecision::new(store::action::SELF_UPDATE, store::Actor::cli())
+            .reason(format!("{} -> {tag}", version::CURRENT));
+        if let Err(e) = store.record_decision(&entry) {
+            eprintln!("decisions audit: {e:#}");
+        }
+    }
+    println!("{outcome}");
     Ok(())
 }

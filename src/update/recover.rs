@@ -4,7 +4,8 @@ use super::apply::Change;
 use super::compose::{remember, switch_update, up_and_running};
 use crate::docker::Container;
 use crate::i18n::s;
-use crate::store::Update;
+use super::journal;
+use crate::store::{Actor, NewDecision, Update, action};
 use crate::{App, notify, now};
 use anyhow::{Result, anyhow};
 
@@ -19,7 +20,7 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
         if u.to_ref.is_some() {
             app.store.clear_new_tag(&u.key)?;
         }
-        return app.store.start_watch(u.id, now());
+        return finished(app, u);
     }
     let change: Option<Change> = app.store.project_of(u.id)?.and_then(|p| serde_json::from_str(&p).ok());
     let restored = match &change {
@@ -33,7 +34,7 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
                     if u.to_ref.is_some() {
                         app.store.clear_new_tag(&u.key)?;
                     }
-                    return app.store.start_watch(u.id, now());
+                    return finished(app, u);
                 }
             }
             let switched = switch_update(&change.project, u, false, &services).await;
@@ -47,6 +48,7 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
         None => Err(anyhow!("{}", s().err_nothing_recorded)),
     };
     app.store.set_status(u.id, "failed", Some("interrupted"), now())?;
+    journal(app, NewDecision::new(action::APPLY_FAILED, Actor::system()).update(u.id, &u.key).reason("interrupted"));
     if let Err(e) = &restored {
         app.store.set_error(u.id, &format!("{e:#}"))?;
     }
@@ -55,5 +57,12 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
     {
         eprintln!("notification failed: {e:#}");
     }
+    Ok(())
+}
+
+/// The interrupted apply went through after all: under watch, and on the record.
+fn finished(app: &App, u: &Update) -> Result<()> {
+    app.store.start_watch(u.id, now())?;
+    journal(app, NewDecision::new(action::APPLY, Actor::system()).update(u.id, &u.key).reason("interrupted"));
     Ok(())
 }

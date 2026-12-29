@@ -112,6 +112,8 @@ strings! {
     api_reload: "Reload the page, then try again.", "Recharge la page puis recommence.";
     api_login_proxy: "Log in through the reverse proxy.", "Connecte-toi via le reverse proxy.";
     api_unknown_update: "Unknown update.", "Mise à jour inconnue.";
+    api_not_waiting: "This update is no longer waiting.", "Cette mise à jour n’est plus en attente.";
+    api_guards_changed: "The guards changed since this was shown: look again.", "Les protections ont changé depuis l’affichage : regarde à nouveau.";
     api_unknown_service: "Unknown service.", "Service inconnu.";
     api_notes_source: "The notes source is written owner/repo.", "La source des notes s’écrit owner/repo.";
     api_notifications_unavailable: "Notifications unavailable.", "Notifications indisponibles.";

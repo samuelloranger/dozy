@@ -58,7 +58,7 @@ pub(super) async fn webhook(
     }
     let name = hook.name.clone();
     tokio::spawn(async move {
-        let outcome = update::deploy(&app, &name).await;
+        let outcome = update::deploy(&app, &name, crate::store::Actor::webhook()).await;
         eprintln!("deploy {name}: {outcome:?}");
         if let Err(e) = crate::notify::deployed(&app, &name, &outcome).await {
             eprintln!("notification failed: {e:#}");

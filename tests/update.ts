@@ -264,7 +264,11 @@ lane = "ask"
   check("the failure reported by the backup job is announced", messages.some((m) => m.title === "Dozy: incomplete backup"), messages.map((m) => m.title));
 
   const major = latest("dozye2e/major");
-  check("approve from the page", (await post(`/api/update/${major.id}/apply`, token_)).status === 204);
+  const shown = (await read(`/api/update/${major.id}`)).guards;
+  check("the page names the guards before the click", shown.includes("major version"), shown);
+  check("a force that did not show them is refused", (await post(`/api/update/${major.id}/force`, token_, { guards: [] })).status === 409);
+  check("an unknown update cannot be forced", (await post("/api/update/999999/force", token_, { guards: [] })).status === 404);
+  check("approve from the page", (await post(`/api/update/${major.id}/force`, token_, { reason: "release notes read", guards: shown })).status === 204);
   await Bun.sleep(5000);
   check("approved version runs and is watched", (await running("dozye2e", "major")).image === next.major && latest("dozye2e/major")?.status === "watching", latest("dozye2e/major"));
   await $`docker image prune -a -f --filter label=dozy.e2e=1`.quiet();
@@ -332,6 +336,20 @@ lane = "ask"
   check("without Dozy restarting", server!.exitCode === null);
   check("the registry was asked, not pulled around", !(await allLogs()).includes("asking the registry failed"));
 
+  // --- the decisions trail ---
+  const trail = (await read("/api/decisions?limit=500")).decisions as any[];
+  const written = (action: string, service: string, more: (d: any) => boolean = () => true) =>
+    trail.some((d) => d.action === action && d.service === service && more(d));
+  check("the auto lane signs what it applies", written("apply", "dozye2e/good", (d) => d.actor === "auto" && d.guards.length === 0), trail);
+  check("a force is signed with its reason and the guards it crossed", written("force", "dozye2e/major", (d) => d.actor === "human" && d.reason === "release notes read" && d.guards.includes("major version")), trail.filter((d) => d.service === "dozye2e/major"));
+  const majorId = latest("dozye2e/major").id;
+  check("forcing what no longer waits is refused", (await post(`/api/update/${majorId}/force`, await csrf(), { guards: [] })).status === 409);
+  check("the backup guard is never listed as overridden", trail.every((d) => !d.guards.includes("no fresh backup")), trail.filter((d) => d.guards.length));
+  check("a refused apply and a failed backup are on the record", written("apply_failed", "dozye2e/stale", (d) => d.reason.includes("no recent backup") || d.reason === "no fresh backup") && written("apply_failed", "dozye2e/stale", (d) => d.reason === "backup failed"), trail.filter((d) => d.service === "dozye2e/stale"));
+  check("rollbacks and restarts are on the record", written("rollback", "dozye2e/major", (d) => d.actor === "cli") && written("restart", "dozye2e/good"), trail);
+  const changes = trail.filter((d) => d.action === "settings_change").map((d) => d.reason);
+  check("a settings change names what changed, and only that", changes.length === 1 && changes[0].includes("default_lane") && changes[0].includes("min_age") && !changes[0].includes("language"), changes);
+
   const delay = async () => (await read("/api/service/dozye2e/good")).settings.min_age;
   const form = { lane: "auto", probe: "", notes: "", ignore: "no", backup: "" };
   await post("/api/service/dozye2e/good/settings", saving, { ...form, min_age: "5d" });
@@ -349,6 +367,8 @@ lane = "ask"
   const runs = await hooked();
   check("it succeeds although the stacks directory moved meanwhile", runs.length === deploysBefore + 1 && runs.every((d) => d.outcome === "ok" || d.outcome === "unchanged"), runs);
   await post("/api/settings/general", saving, { stacks_dir: stacks });
+  const named = ((await read("/api/decisions?limit=500&action=settings_change")).decisions as any[]).map((d) => d.reason);
+  check("a service setting is named with its service", named.includes("services.dozye2e/good.min_age"), named);
   if (failures) console.log(await allLogs());
 } catch (error) {
   failures++;

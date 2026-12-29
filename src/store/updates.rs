@@ -29,6 +29,11 @@ impl Store {
     /// A new image Dozy fetched but has not applied. It replaces an older one still waiting.
     pub fn add_pending(&self, u: &Update, now: i64) -> Result<i64> {
         let db = self.db();
+        // Its number can be given to the next one: its entries must not follow.
+        db.execute(
+            "UPDATE decisions SET update_id=NULL WHERE update_id IN (SELECT id FROM updates WHERE key=?1 AND status='pending')",
+            [&u.key],
+        )?;
         db.execute("DELETE FROM updates WHERE key=?1 AND status='pending'", [&u.key])?;
         db.execute(
             "INSERT INTO updates (key, image_ref, from_image, to_image, from_version, to_version, from_revision,

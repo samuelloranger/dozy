@@ -3,11 +3,11 @@
 
 use super::edit;
 use super::rules::{backup_fresh, lane, stateful};
-use super::{apply, back_up_and_apply, stopping};
+use super::{apply, back_up_and_apply, journal, stopping};
 use crate::docker::{self, Image, Project};
 use crate::i18n::{fill, s};
 use crate::policy::Lane;
-use crate::store::Update;
+use crate::store::{Actor, NewDecision, Update, action};
 use crate::{App, now, registry};
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
@@ -21,7 +21,7 @@ fn valid_tag(tag: &str) -> bool {
 
 /// Starts a manual tag bump and returns the update's id. The pull happens before anything is
 /// recorded or changed, so a bad tag or an unreachable registry changes nothing.
-pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: Option<&str>) -> Result<i64> {
+pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: Option<&str>, actor: Actor) -> Result<i64> {
     if stopping(app) {
         bail!("{}", s().reason_shutting_down);
     }
@@ -67,14 +67,15 @@ pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: O
     let old = docker::image(&c.image_id).await.context(s().err_current_image)?;
     let record = update_record(&c, &old, &new, &new_ref, now());
     let id = app.store.add_bump(&record, record.detected_at)?;
+    journal(app, NewDecision::new(action::BUMP, actor.clone()).update(id, &key).reason(format!("tag {tag}")));
     drop(_one);
 
     if stateful(app, &key) && !backup_fresh(app, &key) {
-        back_up_and_apply(app.clone(), id);
+        back_up_and_apply(app.clone(), id, actor);
     } else {
         let app = app.clone();
         tokio::spawn(async move {
-            if let Err(e) = apply(&app, id).await {
+            if let Err(e) = apply(&app, id, actor).await {
                 eprintln!("bump {id}: {e:#}");
             }
         });

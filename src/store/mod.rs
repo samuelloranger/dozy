@@ -1,10 +1,12 @@
 //! SQLite state. Every change of status is written before anything is announced.
 
+mod decisions;
 mod model;
 mod push;
 mod records;
 mod updates;
 
+pub use decisions::{Actor, Decision, NewDecision, action};
 pub use model::{Checkpoint, Deploy, Known, NewTag, PushSubscription, Source, Update};
 
 use anyhow::Result;
@@ -44,6 +46,12 @@ CREATE TABLE IF NOT EXISTS sources (
   key TEXT PRIMARY KEY, image_id TEXT NOT NULL, kind TEXT NOT NULL, repo TEXT, checked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS new_tags (
   key TEXT PRIMARY KEY, current TEXT NOT NULL, latest TEXT NOT NULL, seen_at INTEGER NOT NULL, announced INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY, update_id INTEGER, service_key TEXT, action TEXT NOT NULL,
+  actor TEXT NOT NULL, actor_name TEXT, reason TEXT,
+  guards_overridden TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS decisions_update ON decisions (update_id, created_at);
+CREATE INDEX IF NOT EXISTS decisions_created ON decisions (created_at);
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);

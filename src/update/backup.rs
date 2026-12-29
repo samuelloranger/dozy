@@ -3,31 +3,38 @@
 use super::apply::{apply, waiting};
 use super::backup_fresh;
 use crate::i18n::{fill, s};
+use crate::store::Actor;
 use crate::{App, notify};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Runs in the background. A second request for the same update does nothing.
-pub fn back_up_and_apply(app: Arc<App>, id: i64) {
+pub fn back_up_and_apply(app: Arc<App>, id: i64, actor: Actor) {
+    back_up_and_force(app, id, actor, false)
+}
+
+/// Backup first, then the signed force decision. The backup guard itself is
+/// never overridden: without a fresh dump the apply does not happen.
+pub fn back_up_and_force(app: Arc<App>, id: i64, actor: Actor, signed: bool) {
     if !app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).insert(id) {
         return;
     }
     tokio::spawn(async move {
-        if let Err(e) = back_up_then_apply(&app, id).await {
+        if let Err(e) = back_up_then_apply(&app, id, actor, signed).await {
             eprintln!("back up and apply {id}: {e:#}");
         }
         app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
     });
 }
 
-async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
+async fn back_up_then_apply(app: &App, id: i64, actor: Actor, signed: bool) -> Result<()> {
     // Nothing is backed up for an update that would be refused anyway.
     let (u, _) = match waiting(app, id).await {
         Ok(found) => found,
         Err(e) => {
-            app.store.set_error(id, &format!("{e:#}"))?;
+            super::not_applied(app, id, actor, &e)?;
             return Err(e);
         }
     };
@@ -35,11 +42,15 @@ async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
     let _one = app.backup_run.lock().await;
     if !backup_fresh(app, &u.key) {
         let config = app.config();
-        let command = config.backup_command.as_deref().context(s().err_no_backup_command)?;
+        let Some(command) = config.backup_command.as_deref() else {
+            let e = anyhow!("{}", s().err_no_backup_command);
+            super::not_applied(app, id, actor, &e)?;
+            return Err(e);
+        };
         if let Err(e) = take_backup(command, Duration::from_secs(1800)).await {
             // The job may cover many services: what counts is the dump of this one.
             if !backup_fresh(app, &u.key) {
-                app.store.set_error(id, "backup failed")?;
+                super::not_applied(app, id, actor, &anyhow!("backup failed"))?;
                 return Err(e);
             }
             eprintln!("back up and apply {id}: {e:#}");
@@ -49,7 +60,7 @@ async fn back_up_then_apply(app: &App, id: i64) -> Result<()> {
         }
     }
     // Checks everything again, the age of the dump included.
-    apply(app, id).await
+    if signed { super::force(app, id, actor).await } else { apply(app, id, actor).await }
 }
 
 /// The owner's backup job. Its output goes to the journal only when it fails.

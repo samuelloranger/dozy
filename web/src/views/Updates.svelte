@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import { apiGet, app, replaceQuery, setTitle } from '../lib/state.svelte.js';
   import { t } from '../lib/i18n.svelte.js';
+  import DecisionTable from '../lib/DecisionTable.svelte';
   import DeployTable from '../lib/DeployTable.svelte';
+  import { ACTION_FILTERS, actionLabel } from '../lib/decisions.js';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Loading from '../lib/Loading.svelte';
   import UpdateTable from '../lib/UpdateTable.svelte';
@@ -14,6 +16,7 @@
     ['watching', 'updates.tab_watching'],
     ['ok', 'updates.tab_ok'],
     ['deploys', 'updates.tab_deploys'],
+    ['decisions', 'updates.tab_decisions'],
   ];
 
   const params = new URLSearchParams(location.search);
@@ -21,6 +24,8 @@
 
   let tab = $state(initialTab);
   let q = $state(params.get('q') ?? '');
+  let action = $state(params.get('action') ?? '');
+  let decisions = $state(null);
   let data = $state(null);
   let error = $state('');
   let loading = $state(true);
@@ -30,7 +35,12 @@
     const current = ++requestId;
     try {
       const json = await apiGet('/api/updates');
+      const trail = new URLSearchParams();
+      if (action) trail.set('action', action);
+      if (q.trim()) trail.set('q', q.trim());
+      const answer = await apiGet(`/api/decisions?${trail}`);
       if (current !== requestId) return;
+      decisions = answer.decisions;
       data = json;
       error = '';
     } catch (e) {
@@ -51,7 +61,7 @@
   });
 
   function syncQuery() {
-    replaceQuery({ tab: tab === 'all' ? null : tab, q: q.trim() });
+    replaceQuery({ tab: tab === 'all' ? null : tab, q: q.trim(), action: action || null });
   }
 
   function setTab(next) {
@@ -62,6 +72,13 @@
   function onSearch(event) {
     q = event.currentTarget.value;
     syncQuery();
+    if (tab === 'decisions') load();
+  }
+
+  function onAction(event) {
+    action = event.currentTarget.value;
+    syncQuery();
+    load();
   }
 
   const shown = $derived.by(() => {
@@ -74,7 +91,7 @@
     );
   });
 
-  const count = $derived(tab === 'deploys' ? (data?.deploys?.length ?? 0) : shown.length);
+  const count = $derived(tab === 'deploys' ? (data?.deploys?.length ?? 0) : tab === 'decisions' ? (decisions?.length ?? 0) : shown.length);
 </script>
 
 {#if !data && loading}
@@ -84,7 +101,7 @@
 {:else}
   <h1>{t('updates.title')}</h1>
   <p class="lede">
-    {t(tab === 'deploys' ? 'updates.count_deploys' : 'updates.count_results', { count })}
+    {t(tab === 'deploys' ? 'updates.count_deploys' : tab === 'decisions' ? 'updates.count_decisions' : 'updates.count_results', { count })}
   </p>
   {#if error}
     <p class="alert" role="alert">{error}</p>
@@ -108,7 +125,26 @@
     {/each}
   </nav>
 
-  {#if tab === 'deploys'}
+  {#if tab === 'decisions'}
+    <p>
+      <label>
+        {t('updates.decisions_action_label')}
+        <select value={action} onchange={onAction}>
+          {#each ACTION_FILTERS as filter (filter)}
+            <option value={filter}>{filter ? actionLabel(filter) : t('updates.decisions_action_all')}</option>
+          {/each}
+        </select>
+      </label>
+    </p>
+    {#if !decisions || decisions.length === 0}
+      <div class="empty">
+        <b>{t('updates.decisions_empty_title')}</b>
+        {t('updates.decisions_empty_text')}
+      </div>
+    {:else}
+      <DecisionTable {decisions} />
+    {/if}
+  {:else if tab === 'deploys'}
     {#if data.deploys.length === 0}
       <div class="empty">
         <b>{t('updates.deploys_empty_title')}</b>

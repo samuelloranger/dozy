@@ -13,17 +13,18 @@ mod manual;
 mod recover;
 mod rules;
 
-pub use apply::{apply, preflight};
-pub use backup::back_up_and_apply;
+pub use apply::{apply, force, not_applied, preflight, waiting};
+pub use backup::{back_up_and_apply, back_up_and_force};
 pub use bump::bump;
 pub use check::{Mode, run};
 pub use compose::release_hold;
 pub use deploy::deploy;
 pub use manual::{restart, rollback, rollback_locked, set_held};
 pub use recover::recover;
-pub use rules::{backup_fresh, lane, stateful};
+pub use rules::{backup_fresh, guards, lane, maturing_seconds, stateful};
 
 use crate::App;
+use crate::store::NewDecision;
 use crate::docker::{self, Container};
 use anyhow::Result;
 use std::collections::BTreeMap;
@@ -41,6 +42,14 @@ pub async fn lock(data_dir: &Path) -> Result<Lock> {
         Ok(Lock(file))
     })
     .await?
+}
+
+/// Writes one audit entry. Best-effort: the Docker change already landed, so a
+/// failed journal write is logged, never used to undo it.
+pub(crate) fn journal(app: &App, entry: NewDecision) {
+    if let Err(e) = app.store.record_decision(&entry) {
+        eprintln!("decisions audit: {e:#}");
+    }
 }
 
 fn by_key(containers: Vec<Container>) -> BTreeMap<String, Container> {

@@ -3,6 +3,7 @@
 use super::shell::error;
 use crate::i18n::s;
 use crate::App;
+use crate::store::Actor;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use sha2::{Digest, Sha256};
@@ -58,6 +59,23 @@ pub(super) fn csrf() -> &'static str {
 
 pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Who is acting, for the decisions audit: the proxy-auth identity when the
+/// login header carries one, plain "human" otherwise. Never the proxy secret.
+pub(super) fn actor(app: &App, headers: &HeaderMap) -> Actor {
+    let name = app
+        .config()
+        .auth_header
+        .as_deref()
+        // Such a header carries the credential itself, not a name.
+        .filter(|header| !["authorization", "proxy-authorization", "cookie"].contains(&header.to_ascii_lowercase().as_str()))
+        .and_then(|header| headers.get(header))
+        .and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|v| v.chars().take(100).collect());
+    Actor::human(name)
 }
 
 const TOKEN_HEADER: &str = "x-dozy-csrf";

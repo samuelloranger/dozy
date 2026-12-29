@@ -2,11 +2,11 @@
 
 use super::apply::apply;
 use super::rules::{candidate, lane};
-use super::{containers, stopping};
+use super::{containers, journal, stopping};
 use crate::docker::{self, Container, Image, Project};
 use crate::i18n::{fill, s};
 use crate::policy::{self, Lane};
-use crate::store::{NewTag, Update};
+use crate::store::{Actor, NewDecision, NewTag, Update, action};
 use crate::version::Version;
 use crate::{App, notify, now, registry};
 use anyhow::{Context, Result, anyhow, bail};
@@ -109,7 +109,7 @@ async fn catch_up(
             report.push(fill(s().err_webhook_waits, &[("name", hook.name.clone())]));
             continue;
         }
-        let outcome = super::deploy(app, &hook.name).await;
+        let outcome = super::deploy(app, &hook.name, Actor::system()).await;
         report.push(fill(s().err_webhook_caught_up, &[("name", hook.name.clone()), ("outcome", format!("{outcome:?}"))]));
         if let Err(e) = notify::deployed(app, &hook.name, &outcome).await {
             eprintln!("notification failed: {e:#}");
@@ -251,12 +251,18 @@ async fn decide(app: &App, c: &Container, mut u: Update, arrow: &str, mode: Mode
         crate::enrich::enrich_one(app, &mut u).await?;
     }
     match (mode, policy::may_apply(&candidate(app, c, &u))) {
-        (Mode::Apply, Ok(())) => match apply(app, u.id).await {
+        (Mode::Apply, Ok(())) => match apply(app, u.id, Actor::auto()).await {
             Ok(()) => Ok(Some(format!("{key} {arrow}: applied"))),
             Err(e) => Ok(Some(format!("{key} {arrow}: not applied, {e:#}"))),
         },
         (_, verdict) => {
             let reason = verdict.err().unwrap_or("found on request");
+            // Journal the wait once per change, not on every check: the brain
+            // holding for breaking changes is its decision, the rest is policy.
+            if u.status != "pending" || u.reason.as_deref() != Some(reason) {
+                let actor = if matches!(reason, "breaking changes" | "no summary") { Actor::brain() } else { Actor::system() };
+                journal(app, NewDecision::new(action::WAIT, actor).update(u.id, &key).reason(reason));
+            }
             app.store.set_status(u.id, "pending", Some(reason), now())?;
             Ok(Some(format!("{key} {arrow}: waiting ({reason})")))
         }

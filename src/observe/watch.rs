@@ -103,7 +103,7 @@ async fn fail(app: &App, mut u: Update, c: Option<&Container>, reason: &str, che
                 checkpoints[0],
             )
         {
-            match update::rollback_locked(app, u.id, reason).await {
+            match update::rollback_locked(app, u.id, reason, crate::store::Actor::auto()).await {
                 Ok(()) => u.status = "rolled_back".into(),
                 Err(e) => eprintln!("rollback of {}: {e:#}", u.key),
             }

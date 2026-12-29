@@ -2,10 +2,10 @@
 
 use super::compose::{hold_name, landed, remember, switch_update, with_dependents};
 use super::rules::{backup_fresh, lane, stateful};
-use super::{containers, lock, stopping};
+use super::{containers, journal, lock, stopping};
 use crate::docker::{self, Container, Project};
 use crate::policy::Lane;
-use crate::store::Update;
+use crate::store::{Actor, NewDecision, Update, action};
 use crate::{App, notify, now};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -28,7 +28,7 @@ pub async fn preflight(app: &App, id: i64) -> Result<(Update, BTreeMap<String, C
 }
 
 /// The same, the age of the backup left aside.
-pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Container>)> {
+pub async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Container>)> {
     if stopping(app) {
         bail!("shutting down");
     }
@@ -48,18 +48,47 @@ pub(super) async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<Stri
 }
 
 /// Applies an update that is waiting, then puts it under watch. A refusal is kept on the update.
-pub async fn apply(app: &App, id: i64) -> Result<()> {
-    let result = apply_inner(app, id).await;
+/// The actor is journaled with the guards a human overrode; the auto lane
+/// passes every guard by construction, so its entries override none.
+pub async fn apply(app: &App, id: i64, actor: Actor) -> Result<()> {
+    apply_with(app, id, actor, false).await
+}
+
+/// Applies a force-apply. The signed decision is already on the record, written when it was
+/// taken, so that no failure on the way can lose it: success adds nothing to it.
+pub async fn force(app: &App, id: i64, actor: Actor) -> Result<()> {
+    apply_with(app, id, actor, true).await
+}
+
+async fn apply_with(app: &App, id: i64, actor: Actor, signed: bool) -> Result<()> {
+    let result = apply_inner(app, id, &actor, signed).await;
     if let Err(e) = &result {
-        app.store.set_error(id, &format!("{e:#}"))?;
+        not_applied(app, id, actor, e)?;
     }
     result
 }
 
-async fn apply_inner(app: &App, id: i64) -> Result<()> {
+/// An apply that did not happen: kept on the update and written to the trail.
+pub fn not_applied(app: &App, id: i64, actor: Actor, cause: &anyhow::Error) -> Result<()> {
+    // A second click or a stale page: nothing failed, and the update must not say so.
+    if cause.to_string() == "not waiting" {
+        return Ok(());
+    }
+    app.store.set_error(id, &format!("{cause:#}"))?;
+    if let Some(u) = app.store.update(id)? {
+        journal(app, NewDecision::new(action::APPLY_FAILED, actor).update(id, &u.key).reason(format!("{cause:#}")));
+    }
+    Ok(())
+}
+
+async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<()> {
     let _lock = lock(&app.config().data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
+    // Guards a human may override, read now: a pull and a recreation take long enough for
+    // an image to mature meanwhile. The backup and the never lane are hard stops above.
+    let guards: Vec<String> = crate::policy::overridden_guards(&super::rules::candidate(app, c, &u))
+        .iter().map(|g| g.to_string()).collect();
     if docker::image(&u.to_image).await.is_err() {
         docker::pull(u.target_digest.as_deref().context("the image is gone and its digest unknown")?).await?;
     }
@@ -91,5 +120,17 @@ async fn apply_inner(app: &App, id: i64) -> Result<()> {
     if u.to_ref.is_some() {
         app.store.clear_new_tag(&u.key)?;
     }
-    app.store.start_watch(id, now())
+    app.store.start_watch(id, now())?;
+    if !signed {
+        let reason = if actor.kind == "auto" {
+            "auto lane"
+        } else if u.status == "held" {
+            // Applying clears the hold; the journal says so instead of a release round-trip.
+            "applied from hold"
+        } else {
+            "asked by the owner"
+        };
+        journal(app, NewDecision::new(action::APPLY, actor.clone()).update(id, &u.key).reason(reason).guards(guards));
+    }
+    Ok(())
 }

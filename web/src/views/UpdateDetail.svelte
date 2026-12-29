@@ -2,8 +2,10 @@
   import { onMount } from 'svelte';
   import { apiGet, apiPost, app, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
   import { when, word } from '../lib/format.js';
+  import { guardLabel } from '../lib/decisions.js';
   import { t } from '../lib/i18n.svelte.js';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
+  import DecisionTable from '../lib/DecisionTable.svelte';
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Link from '../lib/Link.svelte';
   import Loading from '../lib/Loading.svelte';
@@ -15,6 +17,8 @@
   let loading = $state(true);
   let acting = $state(null);
   let dialog = $state(null);
+  let forceReason = $state('');
+  let typedName = $state('');
   let requestId = 0;
 
   async function load() {
@@ -52,6 +56,7 @@
     release: 'update.toast_release',
     backup: 'update.toast_backup',
     apply: 'update.toast_apply',
+    force: 'update.toast_force',
     rollback: 'update.toast_rollback',
   };
 
@@ -59,7 +64,7 @@
     dialog = null;
     acting = action;
     try {
-      await apiPost(`/api/update/${id}/${action}`);
+      await apiPost(`/api/update/${id}/${action}`, action === 'force' ? { reason: forceReason.trim() || undefined, guards: data.guards } : undefined);
       toast(t(messages[action] ?? 'update.toast_action_sent'));
       triggerRefresh(0);
     } catch (e) {
@@ -70,6 +75,18 @@
   }
 
   function run(action) {
+    if ((action === 'apply' || action === 'backup') && data.guards?.length > 0) {
+      forceReason = '';
+      typedName = '';
+      dialog = {
+        action: 'force',
+        backup: action === 'backup',
+        title: t('update.dialog_force_title', { name: data.name, version: data.version }),
+        text: t('update.dialog_force_text'),
+        confirmLabel: t(action === 'backup' ? 'update.backup_then_force' : 'update.force_apply'),
+      };
+      return;
+    }
     if (action === 'apply' || action === 'backup') {
       dialog = {
         action,
@@ -108,7 +125,7 @@
     <p class="lede" role="status">{t('update.busy')}</p>
   {:else if can('backup') || can('apply') || can('hold') || can('release') || can('rollback')}
     <div class="btns actions">
-      {#if data.status === 'pending'}
+      {#if data.status === 'pending' || data.status === 'held'}
         {#if can('backup')}
           <button class="btn primary" type="button" disabled={acting !== null} onclick={() => run('backup')}>
             {#if acting === 'backup'}{t('update.backup_running')}{:else}{t('update.backup_then_apply')}{/if}
@@ -118,7 +135,7 @@
             {#if acting === 'apply'}{t('update.apply_running')}{:else}{t('update.apply_version')}{/if}
           </button>
         {/if}
-        {#if can('hold')}
+        {#if data.status === 'pending' && can('hold')}
           <button class="btn" type="button" disabled={acting !== null} onclick={() => run('hold')}>
             {#if acting === 'hold'}{t('update.hold_running')}{:else}{t('update.hold')}{/if}
           </button>
@@ -253,6 +270,15 @@
       </section>
     {/if}
 
+    <section class="card">
+      <header><h2>{t('update.decisions_heading')}</h2><span>{t('update.decisions_note')}</span></header>
+      {#if data.decisions?.length}
+        <DecisionTable decisions={data.decisions} showService={false} />
+      {:else}
+        <p class="note">{t('update.decisions_empty')}</p>
+      {/if}
+    </section>
+
     {#if data.log_excerpt}
       <section class="card">
         <header><h2>{t('update.proof_heading')}</h2><span>{t('update.proof_note')}</span></header>
@@ -266,8 +292,31 @@
       title={dialog.title}
       text={dialog.text}
       confirmLabel={dialog.confirmLabel}
+      confirmDisabled={dialog.action === 'force' && data.guards.length >= 2 && typedName.trim() !== data.name}
       onconfirm={() => perform(dialog.action)}
       oncancel={() => (dialog = null)}
-    />
+    >
+      {#if dialog.action === 'force'}
+        <p class="note">{t('update.force_guards_heading')}</p>
+        <ul class="guard-list">
+          {#each data.guards as guard}
+            <li>{guardLabel(guard)}{#if guard === 'maturing' && data.maturing_seconds > 0} — {t('update.force_maturing_left', { hours: Math.ceil(data.maturing_seconds / 3600) })}{/if}</li>
+          {/each}
+        </ul>
+        {#if dialog.backup}
+          <p class="note">{t('update.force_backup_first')}</p>
+        {/if}
+        <label class="f">
+          <span>{t('update.force_reason_label')}</span>
+          <input type="text" bind:value={forceReason} maxlength="500" placeholder={t('update.force_reason_placeholder')} />
+        </label>
+        {#if data.guards.length >= 2}
+          <label class="f">
+            <span>{t('update.force_type_name', { name: data.name })}</span>
+            <input type="text" bind:value={typedName} autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+        {/if}
+      {/if}
+    </ConfirmDialog>
   {/if}
 {/if}

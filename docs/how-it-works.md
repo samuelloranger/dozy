@@ -40,8 +40,16 @@ Even in the `auto` lane, an update is held for review when:
 - the service is stateful and the summarizer is configured but **did not answer**,
 - the image is **immature**: seen for less than `min_age`.
 
-Held and waiting updates can be applied, held aside, or re-proposed from the page
+Held updates can be applied directly from the page (the hold is cleared and journaled),
+held aside, or re-proposed
 (`dozy apply|hold|release <id>` on the CLI).
+
+Applying while a guard above is crossed is a **force apply**: the dialog names each guard
+being overridden (major bump, breaking changes, missing summary, min-age remaining), takes
+an optional reason, and asks you to type the service name when two or more guards are
+crossed. The server recomputes the guards — the page never declares them — and the decision
+is journaled with them. Two guards are never overridden: a stateful service still needs a
+fresh backup first ("back up, then force apply"), and the `never` lane offers no apply at all.
 
 ## Backups before stateful updates
 
@@ -66,6 +74,16 @@ The previous image is preserved for rollback. Automatic rollback (`auto_rollback
 default) happens only when it cannot lose data: a stateless service that broke before the
 first checkpoint. Stateful services never roll back automatically. Manual rollback is always
 available (`dozy rollback <id>`); for a tag bump it restores the previous tag.
+
+## Decisions audit
+
+Every decision is written to a `decisions` table: the update or service, the action, the actor
+(you through the page — with your proxy-auth identity when present — the auto lane, the
+summarizer when it holds an update back, Dozy's policy, the command line, or a deploy webhook),
+the reason, the guards a human overrode, and the time. The trail shows on each update's page
+and in the Decisions tab of Updates, filterable by action and text. Settings changes record
+field names only, never values. Entries are kept for a year, then pruned. Backup freshness and
+the never lane are hard stops: they can never appear as overridden guards.
 
 ## Tag bumps and deploys
 
