@@ -123,9 +123,6 @@
   "services.empty_text": "Aucun service ne correspond à ce filtre.",
   "services.col_service": "Service",
   "services.newer_available": "{version} disponible",
-  "services.proof_none": "Aucune",
-  "services.notes_none": "Aucune trouvée",
-  "services.notes_undeclared": "À déclarer",
   "services.footer_note": "Ouvre un service pour voir son journal et changer ses réglages.",
   "service.title": "Service",
   "service.lane_auto": "Appliquer toute seule",
@@ -190,5 +187,8 @@
   "updates.count_results_one": "{count} résultat sur les 7 derniers jours.",
   "home.all_clear_blind_one": "{count} angle mort limite encore ce que Dozy peut juger.",
   "home.kpi_untested_one": "et {count} non testée",
-  "home.kpi_rolled_back_one": "{count} revenu en arrière"
+  "home.kpi_rolled_back_one": "{count} revenu en arrière",
+  "services.no_proof": "Aucune vérification de santé",
+  "services.no_notes": "Aucune note de version",
+  "services.unknown_notes": "Source des notes inconnue"
 }

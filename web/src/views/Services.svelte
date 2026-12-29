@@ -78,9 +78,9 @@
     const remarks = [];
     if (s.newer) remarks.push(['pill warn', t('services.newer_available', { version: s.newer })]);
     if (s.state !== 'running') remarks.push(['pill neg', word(s.state)]);
-    if (s.proof !== 'probe' && s.proof !== 'healthcheck') remarks.push(['pill warn', t('services.proof_none')]);
+    if (s.proof !== 'probe' && s.proof !== 'healthcheck') remarks.push(['pill warn', t('services.no_proof')]);
     if (!s.repo && s.source_kind !== 'local' && s.source_kind !== 'pinned') {
-      remarks.push(['pill warn', s.source_kind === 'none' ? t('services.notes_none') : t('services.notes_undeclared')]);
+      remarks.push(['pill warn', s.source_kind === 'none' ? t('services.no_notes') : t('services.unknown_notes')]);
     }
     return remarks;
   }

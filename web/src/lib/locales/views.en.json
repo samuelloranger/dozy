@@ -123,9 +123,6 @@
   "services.empty_text": "No service matches this filter.",
   "services.col_service": "Service",
   "services.newer_available": "{version} available",
-  "services.proof_none": "None",
-  "services.notes_none": "None found",
-  "services.notes_undeclared": "Not declared",
   "services.footer_note": "Open a service to see its log and change its settings.",
   "service.title": "Service",
   "service.lane_auto": "Apply on its own",
@@ -190,5 +187,8 @@
   "updates.count_results_one": "{count} result in the last 7 days.",
   "home.all_clear_blind_one": "{count} blind spot still limits what Dozy can judge.",
   "home.kpi_untested_one": "and {count} untested",
-  "home.kpi_rolled_back_one": "{count} rolled back"
+  "home.kpi_rolled_back_one": "{count} rolled back",
+  "services.no_proof": "No health check",
+  "services.no_notes": "No release notes",
+  "services.unknown_notes": "Release notes source unknown"
 }
