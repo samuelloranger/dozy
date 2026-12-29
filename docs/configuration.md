@@ -103,7 +103,9 @@ Set `backend` in Settings (or in `brain.toml` before first import):
 | `opencode` | The `opencode` CLI and a configured model. Dozy runs it with permissions denied. |
 
 Model output is treated as a reason to be more cautious; it cannot authorize an update or
-run tools. Use `dozy test-brain` to send sample notes through the configured summarizer.
+run tools. The deterministic [risk score](/how-it-works#risk-score) runs either way; the
+summarizer can only raise it. Use `dozy test-brain` to send sample notes through the
+configured summarizer.
 
 ## Web app and access
 
@@ -162,6 +164,8 @@ rejected at startup, so typos fail loudly instead of being ignored.
 | `default_lane` | `ask` | `auto`, `ask`, or `never` for services without their own lane. |
 | `auto_rollback` | `true` | Roll back a stateless service that breaks before the first checkpoint. |
 | `min_age` | `0s` | How long a new image must have been seen before auto-apply (try `3d`). |
+| `risk_threshold` | `60` | Notes risk score (1–100) at or above which an auto update waits. Settings → Updates, or `DOZY_RISK_THRESHOLD`. |
+| `unknown_risk` | `stateful` | Unknown risk (no notes) on the auto lane: `ask` always waits, `stateful` waits only for services with data, `never` never holds for this alone. Or `DOZY_UNKNOWN_RISK`. |
 | `backup_dir` | — | Where your backup job writes dumps. |
 | `backup_max_age` | `24h` | A dump older than this does not count as fresh. |
 | `backup_command` | — | Command that makes the dumps; enables "back up, then apply". `dozy.toml` only. |

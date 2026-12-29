@@ -10,7 +10,10 @@ use serde_json::Value;
 pub struct Notes {
     pub kind: &'static str,
     pub url: String,
+    /// What the summarizer reads: trimmed, and long releases reordered.
     pub text: String,
+    /// Each release as written, for the rules.
+    pub releases: Vec<String>,
 }
 
 /// `owner/repo` from an image source label or a `github:owner/repo` setting.
@@ -201,12 +204,15 @@ async fn from_repo(http: &reqwest::Client, token: Option<&str>, repo: &str, u: &
             let list = list.as_ref().and_then(|l| l.as_array()).cloned().unwrap_or_default();
             let (releases, reaches_back) = between(&list, from, to);
             if releases.len() > 1 {
-                return Ok(Some(Notes { kind: "releases", url, text: join(&releases, reaches_back) }));
+                let text = join(&releases, reaches_back);
+                let releases = releases.into_iter().map(|(_, body)| body).collect();
+                return Ok(Some(Notes { kind: "releases", url, text, releases }));
             }
         }
         let text = release["body"].as_str().unwrap_or_default().trim().to_string();
         if !text.is_empty() {
-            return Ok(Some(Notes { kind: "release", url, text }));
+            let releases = vec![text.clone()];
+            return Ok(Some(Notes { kind: "release", url, text, releases }));
         }
     }
     let (Some(from), Some(to)) = (u.from_revision.as_deref(), u.to_revision.as_deref()) else {
@@ -223,7 +229,13 @@ async fn from_repo(http: &reqwest::Client, token: Option<&str>, repo: &str, u: &
         .map(|commits| {
             commits
                 .iter()
-                .filter_map(|c| c["commit"]["message"].as_str()?.lines().next().map(|l| format!("- {l}")))
+                .filter_map(|c| {
+                    let message = c["commit"]["message"].as_str()?;
+                    let subject = format!("- {}", message.lines().next()?);
+                    // The footer that marks a breaking commit is worth as much as its subject.
+                    let footers = message.lines().skip(1).filter(|l| l.starts_with("BREAKING")).map(|l| format!("- {l}"));
+                    Some(std::iter::once(subject).chain(footers).collect::<Vec<_>>().join("\n"))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -231,7 +243,8 @@ async fn from_repo(http: &reqwest::Client, token: Option<&str>, repo: &str, u: &
         return Ok(None);
     }
     let url = comparison["html_url"].as_str().unwrap_or_default().to_string();
-    Ok(Some(Notes { kind: "commits", url, text: lines.join("\n") }))
+    let text = lines.join("\n");
+    Ok(Some(Notes { kind: "commits", url, releases: vec![text.clone()], text }))
 }
 
 /// `configured` wins. Otherwise every candidate is tried; a guessed one only counts if it has a

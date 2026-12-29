@@ -90,8 +90,12 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
     // Guards a human may override, read now: a pull and a recreation take long enough for
     // an image to mature meanwhile. The backup and the never lane are hard stops above.
-    let guards: Vec<String> = crate::policy::overridden_guards(&super::rules::candidate(app, c, &u))
+    let mut guards: Vec<String> = crate::policy::overridden_guards(&super::rules::candidate(app, c, &u))
         .iter().map(|g| g.to_string()).collect();
+    // A tag bump is applied before its notes are read: nothing was unknown to anyone then.
+    if u.risk_level.is_none() {
+        guards.retain(|g| g != "unknown risk");
+    }
     if docker::image(&u.to_image).await.is_err() {
         docker::pull(u.target_digest.as_deref().context("the image is gone and its digest unknown")?).await?;
     }

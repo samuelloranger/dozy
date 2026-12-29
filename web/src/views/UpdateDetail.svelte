@@ -3,6 +3,7 @@
   import { apiGet, apiPost, app, setTitle, toast, triggerRefresh } from '../lib/state.svelte.js';
   import { when, word } from '../lib/format.js';
   import { guardLabel } from '../lib/decisions.js';
+  import { riskLevelLabel, riskPillClass, riskReasonLabel } from '../lib/risk.js';
   import { t } from '../lib/i18n.svelte.js';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import DecisionTable from '../lib/DecisionTable.svelte';
@@ -240,7 +241,6 @@
           </header>
           {#if data.summary}
             <p>{data.summary}</p>
-            {#if data.risk}<p class="note">{t('update.risk', { level: word(data.risk) })}</p>{/if}
           {:else if data.notes_kind === 'none'}
             <div class="empty">
               <b>{t('update.no_notes_title')}</b>
@@ -264,6 +264,43 @@
             </p>
           {/if}
         </section>
+
+        {#if data.risk_assessment}
+          <section class="card risk-card">
+            <header><h2>{t('update.risk_heading')}</h2><span>{t('update.risk_heading_note')}</span></header>
+            <p class="risk-head">
+              <span class={riskPillClass(data.risk_assessment.level)}>{riskLevelLabel(data.risk_assessment.level)}</span>
+              {#if data.risk_assessment.score !== null && data.risk_assessment.score !== undefined}
+                <b class="risk-score">{t('update.risk_score', { score: data.risk_assessment.score })}</b>
+              {/if}
+            </p>
+            {#if data.risk_assessment.level === 'unknown'}
+              <p>{data.risk_assessment.reasons?.includes('not_analyzed') ? t('update.risk_pending_text') : t('update.risk_unknown_text')}</p>
+            {/if}
+            {#if data.risk_assessment.reasons?.length}
+              <ul class="risk-reasons">
+                {#each data.risk_assessment.reasons as code (code)}
+                  <li>{riskReasonLabel(code)}</li>
+                {/each}
+              </ul>
+            {/if}
+            {#each (data.risk_assessment.findings ?? []).filter((f) => !data.breaking?.includes(f.quote)) as finding}
+              <blockquote>
+                “{finding.quote}”
+                <footer>{riskReasonLabel(finding.code)}</footer>
+              </blockquote>
+            {/each}
+            {#if data.risk_assessment.score !== null && data.risk_assessment.score !== undefined && ['pending', 'held', 'snoozed'].includes(data.state)}
+              <p class="note">
+                {#if data.risk_assessment.holds}
+                  {t('update.risk_holds', { threshold: data.risk_assessment.threshold })}
+                {:else}
+                  {t('update.risk_below', { threshold: data.risk_assessment.threshold })}
+                {/if}
+              </p>
+            {/if}
+          </section>
+        {/if}
 
         {#if data.breaking.length > 0}
           <section class="card">

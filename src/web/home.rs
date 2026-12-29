@@ -2,7 +2,7 @@
 
 use super::night::night;
 use super::queries::{current_updates, has_proof, is_blind, lacks_notes, needs_attention};
-use super::shell::{Reply, deploy, reply, row};
+use super::shell::{Reply, deploy, reply, risk_badge, row};
 use crate::notify::{name, reason, version};
 use crate::store::{Known, Update};
 use crate::{App, now};
@@ -36,6 +36,7 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
             "version": version(u),
             "status": u.status,
             "reason": reason(u.reason.as_deref().unwrap_or("")),
+            "risk": risk_badge(u),
         })
     };
     let blind_service = |s: &&Known| json!({ "name": name(&s.key), "proof": has_proof(&app, s), "notes": !lacks_notes(&app, s) });

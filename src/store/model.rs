@@ -1,5 +1,6 @@
 //! The rows, and how an update is read back from one.
 
+use crate::risk::{self, Assessment, Finding, Level};
 use rusqlite::Row;
 
 #[derive(Debug, Clone, Default)]
@@ -31,6 +32,11 @@ pub struct Update {
     pub summary: Option<String>,
     pub risk: Option<String>,
     pub breaking: Vec<String>,
+    /// Deterministic notes analysis (#17); `None` on rows from before it.
+    pub risk_score: Option<i64>,
+    pub risk_level: Option<String>,
+    pub risk_reasons: Vec<String>,
+    pub risk_findings: Vec<Finding>,
     pub brain_error: Option<String>,
     pub attempts: i64,
     /// `observed` (someone else applied it), `dozy` or `deploy`.
@@ -58,6 +64,38 @@ pub struct NewTag {
 }
 
 impl Update {
+    /// The stored analysis, or one derived from the older signals so the
+    /// page and the policy never show (or decide on) a blank.
+    pub fn risk_assessment(&self) -> Assessment {
+        match &self.risk_level {
+            Some(level) => Assessment {
+                score: self.risk_score,
+                level: Level::parse(level),
+                reasons: self.risk_reasons.clone(),
+                findings: self.risk_findings.clone(),
+            },
+            None => risk::fallback(self.risk.as_deref(), &self.breaking, self.notes_kind.as_deref()),
+        }
+    }
+
+    /// What the page shows: an update that is over and was never read says nothing about risk.
+    pub fn shown_risk(&self) -> Option<Assessment> {
+        let assessment = self.risk_assessment();
+        let waiting = matches!(self.status.as_str(), "pending" | "held" | "snoozed");
+        (waiting || assessment.reasons.first().is_none_or(|r| r != "not_analyzed")).then_some(assessment)
+    }
+
+    pub fn set_risk(&mut self, assessment: &Assessment) {
+        // A retry that could not read the notes must not erase what was known, whether it
+        // was read earlier or derived from the older signals.
+        let known = self.risk_assessment();
+        let assessment = if assessment.level == Level::Unknown && known.level != Level::Unknown { &known } else { assessment };
+        self.risk_score = assessment.score;
+        self.risk_level = Some(assessment.level.as_str().to_string());
+        self.risk_reasons = assessment.reasons.clone();
+        self.risk_findings = assessment.findings.clone();
+    }
+
     /// Waiting for the next run, not for the owner.
     pub fn scheduled(&self) -> bool {
         self.status == "pending" && matches!(self.reason.as_deref(), Some("found on request" | "maturing"))
@@ -100,10 +138,12 @@ pub struct Known {
 pub(super) const UPDATE_COLUMNS: &str = "id, key, image_ref, from_image, to_image, from_version, to_version, from_revision, \
   to_revision, source, applied_at, detected_at, status, reason, stop_requested, probe_failures, probe_successes, \
   next_checkpoint, decided_at, log_excerpt, notes_url, notes_kind, summary, risk, breaking, brain_error, attempts, \
-  origin, target_digest, last_error, to_ref, defer_until";
+  origin, target_digest, last_error, to_ref, defer_until, risk_score, risk_level, risk_reasons, risk_findings";
 
 pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
     let breaking: Option<String> = r.get(24)?;
+    let risk_reasons: Option<String> = r.get(34)?;
+    let risk_findings: Option<String> = r.get(35)?;
     Ok(Update {
         id: r.get(0)?, key: r.get(1)?, image_ref: r.get(2)?, from_image: r.get(3)?, to_image: r.get(4)?,
         from_version: r.get(5)?, to_version: r.get(6)?, from_revision: r.get(7)?, to_revision: r.get(8)?,
@@ -114,6 +154,9 @@ pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
         breaking: breaking.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
         brain_error: r.get(25)?, attempts: r.get(26)?, origin: r.get(27)?, target_digest: r.get(28)?, last_error: r.get(29)?,
         to_ref: r.get(30)?, defer_until: r.get(31)?,
+        risk_score: r.get(32)?, risk_level: r.get(33)?,
+        risk_reasons: risk_reasons.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+        risk_findings: risk_findings.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
     })
 }
 
@@ -140,4 +183,19 @@ impl Source {
     pub fn not_expected(&self) -> bool {
         matches!(self.kind.as_str(), "local" | "pinned")
     }
+}
+
+/// A previous enrichment of the same image digest, reused on a re-check so
+/// the notes and the summarizer are not asked twice for the same image.
+#[derive(Debug, Clone, Default)]
+pub struct CachedRisk {
+    pub notes_kind: Option<String>,
+    pub notes_url: Option<String>,
+    pub summary: Option<String>,
+    pub risk: Option<String>,
+    pub breaking: Vec<String>,
+    pub assessment: Option<Assessment>,
+    /// A summarizer actually answered; without it a later brain configuration
+    /// must still get its chance instead of reusing a rules-only entry.
+    pub summarized: bool,
 }

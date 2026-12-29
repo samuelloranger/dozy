@@ -57,6 +57,10 @@ CREATE INDEX IF NOT EXISTS decisions_created ON decisions (created_at);
 CREATE TABLE IF NOT EXISTS service_pins (
   key TEXT PRIMARY KEY, until INTEGER NOT NULL, reason TEXT,
   created_at INTEGER NOT NULL, reminded_at INTEGER);
+CREATE TABLE IF NOT EXISTS risk_cache (
+  cache_key TEXT PRIMARY KEY, notes_kind TEXT, notes_url TEXT, summary TEXT, risk TEXT,
+  breaking TEXT, risk_score INTEGER, risk_level TEXT, risk_reasons TEXT, risk_findings TEXT,
+  summarized INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -72,9 +76,14 @@ impl Store {
         db.pragma_update(None, "journal_mode", "wal")?;
         db.execute_batch(SCHEMA)?;
         // Columns added after the first release; "duplicate column" means they are already there.
-        for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT", "to_ref TEXT", "defer_until INTEGER"] {
+        for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT", "to_ref TEXT", "defer_until INTEGER", "risk_score INTEGER", "risk_level TEXT", "risk_reasons TEXT", "risk_findings TEXT"] {
             let _ = db.execute(&format!("ALTER TABLE updates ADD COLUMN {column}"), []);
         }
+        // Updates that were already waiting when the rules arrived get read once.
+        db.execute(
+            "UPDATE updates SET enriched=0, attempts=0 WHERE risk_level IS NULL AND status IN ('pending','held','snoozed')",
+            [],
+        )?;
         let (changes, _) = broadcast::channel(64);
         Ok(Store { db: Mutex::new(db), changes })
     }

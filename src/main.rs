@@ -14,6 +14,7 @@ mod observe;
 mod policy;
 mod push;
 mod registry;
+mod risk;
 mod self_update;
 mod sources;
 mod store;

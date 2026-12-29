@@ -22,5 +22,5 @@ features:
   - title: Proof it stayed healthy
     details: Updates are watched through configurable checkpoints — 23 hours by default — and recorded with a verdict backed by health checks or HTTP probes. The previous image stays around for rollback.
   - title: Works without AI
-    details: An optional summarizer can assess release-note risk, but it can only hold an update back, never authorize one. Without it, Dozy still observes, records changes, and reports failures.
+    details: Release notes get a deterministic, explained risk score — no notes means unknown, never low. An optional summarizer can only raise it, never authorize an update.
 ---

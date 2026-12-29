@@ -42,6 +42,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
             })
             .collect::<Vec<Value>>()
     });
+    let shown = u.shown_risk();
     let excluded = matches!(u.status.as_str(), "pending" | "held") && excluded(&app, &u).await;
     let pinned = update::pinned(&app, &u.key)?.is_some();
     let data = json!({
@@ -58,6 +59,14 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "last_error": u.last_error.as_deref().filter(|_| !busy).map(reason),
         "summary": u.summary,
         "risk": u.risk,
+        "risk_assessment": shown.map(|assessment| json!({
+            "score": assessment.score,
+            "level": assessment.level,
+            "reasons": assessment.reasons,
+            "findings": assessment.findings.iter().map(|f| json!({ "code": f.code, "quote": plain(&f.quote) })).collect::<Vec<_>>(),
+            "threshold": config.risk_threshold,
+            "holds": crate::policy::score_holds(assessment.score, config.risk_threshold),
+        })),
         "brain_error": u.brain_error,
         "no_summarizer": app.brain().backend == Backend::None,
         "notes_kind": u.notes_kind,

@@ -49,16 +49,7 @@ fn newest_within(prefix: &Path, max_age: Duration) -> bool {
 /// Guards applying this update now would cross, recomputed server-side from
 /// the update and the configuration. The page only displays them.
 pub fn guards(app: &App, u: &Update) -> Vec<&'static str> {
-    crate::policy::overridden_guards(&Candidate {
-        floor: Lane::Auto,
-        from_version: u.from_version.as_deref(),
-        to_version: u.to_version.as_deref(),
-        risk: u.risk.as_deref(),
-        summary_failed: u.brain_error.is_some(),
-        stateful: stateful(app, &u.key),
-        backup_fresh: backup_fresh(app, &u.key),
-        mature: now() - u.detected_at >= min_age(app, &u.key),
-    })
+    crate::policy::overridden_guards(&candidate_with(app, u, Lane::Auto))
 }
 
 /// Seconds of min-age still to wait, when that guard is crossed.
@@ -67,16 +58,24 @@ pub fn maturing_seconds(app: &App, u: &Update) -> i64 {
 }
 
 pub(crate) fn candidate<'a>(app: &App, c: &Container, u: &'a Update) -> Candidate<'a> {
-    let key = c.key();
+    candidate_with(app, u, lane(app, c))
+}
+
+fn candidate_with<'a>(app: &App, u: &'a Update, floor: Lane) -> Candidate<'a> {
+    let assessment = u.risk_assessment();
     Candidate {
-        floor: lane(app, c),
+        floor,
         from_version: u.from_version.as_deref(),
         to_version: u.to_version.as_deref(),
         risk: u.risk.as_deref(),
         summary_failed: u.brain_error.is_some(),
-        stateful: stateful(app, &key),
-        backup_fresh: backup_fresh(app, &key),
-        mature: now() - u.detected_at >= min_age(app, &key),
+        stateful: stateful(app, &u.key),
+        backup_fresh: backup_fresh(app, &u.key),
+        mature: now() - u.detected_at >= min_age(app, &u.key),
+        risk_score: assessment.score,
+        risk_level: Some(assessment.level),
+        risk_threshold: app.config().risk_threshold,
+        unknown_risk: app.config().unknown_risk,
     }
 }
 

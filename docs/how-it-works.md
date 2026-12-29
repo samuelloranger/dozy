@@ -18,9 +18,24 @@ restart loop (3+ restarts), unhealthy healthcheck, OOM, exited on its own, never
 
 At `update_at` (unset = observation-only, nothing is pulled or applied), Dozy pulls new
 images, records what changed, and gathers release notes — from the image's OCI labels, or
-from the per-service `notes = "github:owner/repo"` override. An optional
-[summarizer](/configuration#summarizer-optional) assesses the risk of the notes; it can only
-hold an update back, never authorize one, and it runs without tools.
+from the per-service `notes = "github:owner/repo"` override.
+
+## Risk score
+
+The notes are scored deterministically, summarizer or not: 0–100 with a level
+(low / medium / high / **unknown**) and named reasons, each quoting the line that fired —
+breaking changes, database migrations, configuration changes, removals, deprecations,
+security fixes, new permissions, bugfix-only or feature releases (English and French notes;
+"no breaking changes" does not fire). A bugfix-only patch is low; an image rebuild of the
+same application version is low and says so; **no notes is unknown, never low**.
+
+An optional [summarizer](/configuration#summarizer-optional) reads the same notes and can
+only refine the score upward: its high-risk opinion or an exact breaking quote raises it,
+a calm opinion never lowers the rules' verdict. It runs without tools and can only hold an
+update back, never authorize one. The same image digest re-checked reuses the stored
+analysis and summary instead of asking again. The update page explains the score; the home
+page, update tables and daily digest carry a badge/summary (riskiest first, unknown named
+as unknown).
 
 ## Lanes
 
@@ -36,6 +51,9 @@ Even in the `auto` lane, an update is held for review when:
 
 - it is a **major version** bump (`1.4.2 → 2.0.0`),
 - the summarizer rates the release notes **high risk** (breaking changes),
+- the notes **risk score** is at or above `risk_threshold` (60 by default, in Settings),
+- the risk is **unknown** and `unknown_risk` says to wait (default: only for services
+  with data; `ask` always waits, `never` never holds for this alone),
 - the service is **stateful** (a `backup` prefix is declared) and no fresh dump exists,
 - the service is stateful and the summarizer is configured but **did not answer**,
 - the image is **immature**: seen for less than `min_age`.
@@ -70,7 +88,7 @@ below keep their meaning. The summarizer has no part in any of this: it can stil
 an update back.
 
 Applying while a guard above is crossed is a **force apply**: the dialog names each guard
-being overridden (major bump, breaking changes, missing summary, min-age remaining), takes
+being overridden (major bump, breaking changes, risk score, unknown risk, missing summary, min-age remaining), takes
 an optional reason, and asks you to type the service name when two or more guards are
 crossed. The server recomputes the guards — the page never declares them — and the decision
 is journaled with them. Two guards are never overridden: a stateful service still needs a

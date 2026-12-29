@@ -94,7 +94,12 @@
 
   function fillForm(name, json) {
     if (name === 'updates') {
-      Object.assign(updates, json.updates, { language: json.updates.language ?? 'en', self_update_check: json.updates.self_update_check ?? 'no' });
+      Object.assign(updates, json.updates, {
+        language: json.updates.language ?? 'en',
+        self_update_check: json.updates.self_update_check ?? 'no',
+        risk_threshold: json.updates.risk_threshold ?? '60',
+        unknown_risk: json.updates.unknown_risk ?? 'stateful',
+      });
     } else if (name === 'brain') {
       const { backend, base_url, model, timeout = '', max_input_chars = '' } = json.brain;
       Object.assign(brain, { backend, base_url, model, timeout, max_input_chars, key: '' });
@@ -124,6 +129,8 @@
     update_at: '',
     default_lane: 'ask',
     min_age: '',
+    risk_threshold: '60',
+    unknown_risk: 'stateful',
     auto_rollback: 'no',
     digest_at: '',
     language: 'en',
@@ -294,6 +301,9 @@
         digest_at: updates.digest_at,
         default_lane: updates.default_lane,
         min_age: updates.min_age,
+        // A number field binds a number; the server reads text.
+        risk_threshold: String(updates.risk_threshold ?? ''),
+        unknown_risk: updates.unknown_risk,
         auto_rollback: updates.auto_rollback,
         language: updates.language,
         self_update_check: updates.self_update_check,
@@ -444,6 +454,32 @@
           {#if managed('min_age')}<span class="pill warn">{t('settings.managed')}</span>{/if}
           <input id="min_age" name="min_age" bind:value={updates.min_age} spellcheck="false" autocomplete="off"  disabled={managed('min_age')}/>
           <span class="note">{t('settings.updates.minAgeNote')}</span>
+        </div>
+        <div class="f">
+          <label for="risk_threshold">{t('settings.updates.riskThreshold')}</label>
+          {#if managed('risk_threshold')}<span class="pill warn">{t('settings.managed')}</span>{/if}
+          <input
+            id="risk_threshold"
+            name="risk_threshold"
+            type="number"
+            min="1"
+            max="100"
+            step="1"
+            inputmode="numeric"
+            bind:value={updates.risk_threshold}
+            disabled={managed('risk_threshold')}
+          />
+          <span class="note">{t('settings.updates.riskThresholdNote')}</span>
+        </div>
+        <div class="f">
+          <label for="unknown_risk">{t('settings.updates.unknownRisk')}</label>
+          {#if managed('unknown_risk')}<span class="pill warn">{t('settings.managed')}</span>{/if}
+          <select id="unknown_risk" name="unknown_risk" bind:value={updates.unknown_risk} disabled={managed('unknown_risk')}>
+            <option value="ask">{t('settings.updates.unknownRisk.ask')}</option>
+            <option value="stateful">{t('settings.updates.unknownRisk.stateful')}</option>
+            <option value="never">{t('settings.updates.unknownRisk.never')}</option>
+          </select>
+          <span class="note">{t('settings.updates.unknownRiskNote')}</span>
         </div>
         <div class="f">
           <label for="auto_rollback">{t('settings.updates.autoRollback')}</label>

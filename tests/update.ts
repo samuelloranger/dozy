@@ -133,6 +133,8 @@ interval = "2s"
 checkpoints = ["10s", "14s", "20s", "30s"]
 digest_at = "00:00"
 default_lane = "auto"
+# the test images have no release notes
+unknown_risk = "never"
 backup_dir = "${join(root, "backups")}"
 backup_command = ["sh", "-c", "sleep 3; test -f ${join(root, "dump-works")} && echo dump > ${join(root, "backups/db/stale_now.dump")}; exit 1"]
 
@@ -366,6 +368,9 @@ lane = "ask"
   check("a refused apply and a failed backup are on the record", written("apply_failed", "dozye2e/stale", (d) => d.reason.includes("no recent backup") || d.reason === "no fresh backup") && written("apply_failed", "dozye2e/stale", (d) => d.reason === "backup failed"), trail.filter((d) => d.service === "dozye2e/stale"));
   check("rollbacks and restarts are on the record", written("rollback", "dozye2e/major", (d) => d.actor === "cli") && written("restart", "dozye2e/good"), trail);
   const changes = trail.filter((d) => d.action === "settings_change").map((d) => d.reason);
+  // Notes nobody has: unknown, and the owner's setting decides whether that waits.
+  const unnoted = (await read(`/api/update/${latest("dozye2e/major").id}`)).risk_assessment;
+  check("an image without notes reads as unknown, never low", unnoted.level === "unknown" && unnoted.score === null, unnoted);
   check("a settings change names what changed, and only that", changes.length === 1 && changes[0].includes("default_lane") && changes[0].includes("min_age") && !changes[0].includes("language"), changes);
 
   const delay = async () => (await read("/api/service/dozye2e/good")).settings.min_age;

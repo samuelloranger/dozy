@@ -11,6 +11,7 @@
   import Icon from '../lib/Icon.svelte';
   import Link from '../lib/Link.svelte';
   import Pill from '../lib/Pill.svelte';
+  import RiskBadge from '../lib/RiskBadge.svelte';
 
   let data = $state(null);
   let error = $state('');
@@ -117,6 +118,7 @@
         <article class="need">
           <div>
             <Pill status={item.status} />
+            <RiskBadge risk={item.risk} />
             <h3>{item.name} {item.version}</h3>
             <p>{item.reason}</p>
           </div>

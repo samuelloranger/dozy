@@ -36,6 +36,8 @@ const REASONS = [
   'approval required',
   'major version',
   'breaking changes',
+  'risk score',
+  'unknown risk',
   'no fresh backup',
   'no summary',
   'maturing',

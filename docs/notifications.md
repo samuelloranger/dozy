@@ -13,7 +13,9 @@ Dozy notifies through two channels, in the configured `language`:
 ## What gets sent
 
 - The **daily digest** at `digest_at` (07:30 by default): updates applied, waiting, held,
-  failures, and new versions. `dozy digest` shows it, `dozy digest --send` publishes it now.
+  failures, and new versions. Waiting lines carry the risk summary (level, score and main
+  reason; unknown is said as unknown) and are ordered riskiest first. `dozy digest` shows
+  it, `dozy digest --send` publishes it now.
 - **Update and deploy results**: failures, incomplete backups, and deploy outcomes.
 - **Self-update notices** when [self-update checking](/self-update) is on: a newer Dozy
   exists — notification only, installing waits for your approval.
