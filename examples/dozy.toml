@@ -13,6 +13,10 @@ language = "en"
 # Daily check for a newer Dozy: notifies only, installing waits for your approval
 # (Settings page or `dozy self-update`). Also settable in Settings.
 # self_update_check = true
+# Notes risk score (1-100) at or above which an auto update waits; also in Settings.
+# risk_threshold = 60
+# Unknown risk (no notes): "ask", "stateful" (default, services with data), or "never".
+# unknown_risk = "stateful"
 # heartbeat_url = "https://monitor.example.net/api/push/…"
 
 # Where your backup job writes its dumps, and the command that runs it. With the command,

@@ -4,9 +4,11 @@
 
 Dozy is observation-only until `update_at` is set. Add a daily time in `dozy.toml` or in
 Settings, and check the service's lane: `ask` waits for approval, `never` is never touched.
-An `auto` update can still be held — major version, high-risk notes, missing fresh backup,
-missing summary for a stateful service, or an image younger than `min_age`. The update's
-page in the web app says which reason applies. See [How it works](/how-it-works#lanes).
+An `auto` update can still be held — major version, high-risk notes, a risk score at or
+above your threshold, unknown risk (no notes) on a service with data, missing fresh
+backup, missing summary for a stateful service, or an image younger than `min_age`. The
+update's page in the web app says which reason applies and explains the score. See
+[How it works](/how-it-works#lanes).
 
 ## A service is not watched
 
@@ -54,8 +56,9 @@ with your backup.
 
 ## Does Dozy need AI?
 
-No. `backend = "none"` is the default and everything except risk summaries works. The
-summarizer can only hold updates back, never authorize them. See
+No. `backend = "none"` is the default and everything works, including the deterministic
+risk score from the release notes. The summarizer only adds a written summary and can
+raise the score; it can only hold updates back, never authorize them. See
 [Configuration](/configuration#summarizer-optional).
 
 ## Where is state stored?

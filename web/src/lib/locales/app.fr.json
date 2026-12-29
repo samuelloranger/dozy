@@ -229,5 +229,14 @@
   "settings.push.testFailed_one": "Envoi en échec pour {count} appareil. Voir le journal de Dozy.",
   "webhooks.name_required": "Donne un nom au webhook.",
   "format.pill.skipped": "Sautée",
-  "format.pill.snoozed": "Reportée"
+  "format.pill.snoozed": "Reportée",
+  "format.word.medium": "moyen",
+  "format.word.unknown": "inconnu",
+  "settings.updates.riskThreshold": "Retenir quand le score de risque atteint",
+  "settings.updates.riskThresholdNote": "0 à 100, d’après les notes de version (changements cassants, migrations, suppressions…). Au seuil ou au-dessus, une mise à jour auto t’attend. Défaut 60.",
+  "settings.updates.unknownRisk": "Quand le risque est inconnu (aucune note)",
+  "settings.updates.unknownRiskNote": "Inconnu n’est jamais affiché comme faible. Choisis si ça retient aussi une mise à jour auto.",
+  "settings.updates.unknownRisk.ask": "Toujours m’attendre",
+  "settings.updates.unknownRisk.stateful": "Attendre seulement les services avec données",
+  "settings.updates.unknownRisk.never": "Ne jamais retenir pour ça seul"
 }

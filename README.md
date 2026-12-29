@@ -29,11 +29,14 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
 
 - **Watches your Compose stacks.** Tracks running services, image changes, health checks, restart
   loops, and optional HTTP probes.
-- **Explains image updates.** Collects release notes and changes, then asks an optional summarizer
-  for a risk assessment. Without a summarizer, Dozy still records changes and reports failures.
+- **Explains image updates.** Collects release notes and scores their risk deterministically
+  (0–100, with the exact lines that fired: breaking changes, database migrations, config changes,
+  removals, deprecations, security fixes, new permissions). No notes means risk *unknown*, never
+  low. An optional summarizer can only raise the score, never lower it — and without one, the
+  rules still run.
 - **Applies updates carefully.** Choose automatic, approval-required, or excluded update lanes.
-  Major versions, breaking-change assessments, immature images, and missing backups can hold an
-  update for review.
+  Major versions, a risk score at or above your threshold (60 by default), unknown risk on a
+  service with data, immature images, and missing backups can hold an update for review.
 - **Checks the result over time.** Watches updates through configurable checkpoints and records a
   verdict backed by health checks or probes. The default final checkpoint is 23 hours after apply.
 - **Keeps recovery close.** Preserves the previous image for rollback. Stateful services require a

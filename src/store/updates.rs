@@ -1,7 +1,7 @@
 //! The life of an update: recorded, waiting, applied, watched, decided.
 
 use super::Store;
-use super::model::{Known, UPDATE_COLUMNS, Update, update_row};
+use super::model::{CachedRisk, Known, UPDATE_COLUMNS, Update, update_row};
 use crate::docker::Container;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
@@ -205,12 +205,80 @@ impl Store {
 
     pub fn save_enrichment(&self, u: &Update, done: bool) -> Result<()> {
         let breaking = serde_json::to_string(&u.breaking)?;
+        let reasons = serde_json::to_string(&u.risk_reasons)?;
+        let findings = serde_json::to_string(&u.risk_findings)?;
         self.db().execute(
             "UPDATE updates SET notes_url=?2, notes_kind=?3, summary=?4, risk=?5, breaking=?6, brain_error=?7,
-               attempts=?8, enriched=?9 WHERE id=?1",
-            params![u.id, u.notes_url, u.notes_kind, u.summary, u.risk, breaking, u.brain_error, u.attempts, done],
+               attempts=?8, enriched=?9, risk_score=?10, risk_level=?11, risk_reasons=?12, risk_findings=?13
+             WHERE id=?1",
+            params![
+                u.id, u.notes_url, u.notes_kind, u.summary, u.risk, breaking, u.brain_error, u.attempts, done,
+                u.risk_score, u.risk_level, reasons, findings
+            ],
         )?;
         self.changed();
+        Ok(())
+    }
+
+    /// The cached enrichment of this exact image, if a previous check of the
+    /// same digest already read its notes (and maybe asked the summarizer).
+    pub fn risk_cache(&self, cache_key: &str) -> Result<Option<CachedRisk>> {
+        let row = self
+            .db()
+            .query_row(
+                "SELECT notes_kind, notes_url, summary, risk, breaking, risk_score, risk_level,
+                        risk_reasons, risk_findings, summarized
+                 FROM risk_cache WHERE cache_key=?1",
+                [cache_key],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<i64>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, Option<String>>(7)?,
+                        r.get::<_, Option<String>>(8)?,
+                        r.get::<_, bool>(9)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row.map(|(notes_kind, notes_url, summary, risk, breaking, score, level, reasons, findings, summarized)| {
+            CachedRisk {
+                notes_kind,
+                notes_url,
+                summary,
+                risk,
+                breaking: breaking.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+                assessment: level.map(|level| crate::risk::Assessment {
+                    score,
+                    level,
+                    reasons: reasons.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+                    findings: findings.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+                }),
+                summarized,
+            }
+        }))
+    }
+
+    pub fn save_risk_cache(&self, cache_key: &str, u: &Update, summarized: bool, now: i64) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO risk_cache (cache_key, notes_kind, notes_url, summary, risk, breaking,
+               risk_score, risk_level, risk_reasons, risk_findings, summarized, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+             ON CONFLICT(cache_key) DO UPDATE SET notes_kind=?2, notes_url=?3, summary=?4, risk=?5,
+               breaking=?6, risk_score=?7, risk_level=?8, risk_reasons=?9, risk_findings=?10,
+               summarized=?11, created_at=?12",
+            params![
+                cache_key, u.notes_kind, u.notes_url, u.summary, u.risk,
+                serde_json::to_string(&u.breaking)?, u.risk_score, u.risk_level,
+                serde_json::to_string(&u.risk_reasons)?, serde_json::to_string(&u.risk_findings)?,
+                summarized, now
+            ],
+        )?;
         Ok(())
     }
 
@@ -228,6 +296,33 @@ mod tests {
         assert!(store.to_enrich(5).unwrap().is_empty());
         store.set_status(id, "pending", Some("major version"), 2).unwrap();
         assert_eq!(store.to_enrich(5).unwrap().len(), 1);
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+
+    #[test]
+    fn the_risk_cache_round_trips_by_digest_and_the_score_is_saved() {
+        let path = std::env::temp_dir().join(format!("dozy-risk-cache-{}.db", std::process::id()));
+        let store = Store::open(&path).unwrap();
+        let mut u = Update { key: "p/s".into(), to_image: "sha256:abc".into(), ..Default::default() };
+        u.id = store.add_pending(&u, 1).unwrap();
+        u.notes_kind = Some("releases".into());
+        u.summary = Some("Renamed.".into());
+        u.risk = Some("high".into());
+        u.breaking = vec!["BREAKING: listen is gone.".into()];
+        u.set_risk(&crate::risk::analyze(Some("- BREAKING: listen is gone."), None, None));
+        store.save_enrichment(&u, true).unwrap();
+        store.save_risk_cache("sha256:abc|1.0.0|en", &u, true, 2).unwrap();
+        let saved = store.update(u.id).unwrap().unwrap();
+        assert_eq!(saved.risk_level.as_deref(), Some("high"));
+        assert_eq!(saved.risk_assessment().reasons[0], "breaking");
+        let cached = store.risk_cache("sha256:abc|1.0.0|en").unwrap().unwrap();
+        assert!(cached.summarized);
+        assert_eq!(cached.summary.as_deref(), Some("Renamed."));
+        assert_eq!(cached.assessment.unwrap().level, "high");
+        assert!(store.risk_cache("sha256:other|1.0.0|en").unwrap().is_none());
         drop(store);
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));

@@ -55,6 +55,8 @@ pub fn reason(code: &str) -> &str {
         "snoozed" => s.reason_snoozed,
         "snooze expired" => s.reason_snooze_expired,
         "pinned" => s.reason_pinned,
+        "risk score" => s.reason_risk_score,
+        "unknown risk" => s.reason_unknown_risk,
         other => other,
     }
 }
@@ -171,6 +173,61 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
+/// The translated label of a risk level or reason code, for notifications.
+pub fn risk_level_label(level: &str) -> &str {
+    let s = s();
+    match level {
+        "medium" => s.risk_level_medium,
+        "high" => s.risk_level_high,
+        "unknown" => s.risk_level_unknown,
+        _ => s.risk_level_low,
+    }
+}
+
+pub fn risk_reason_label(code: &str) -> &str {
+    let s = s();
+    match code {
+        "breaking" => s.risk_reason_breaking,
+        "db_migration" => s.risk_reason_db_migration,
+        "removed" => s.risk_reason_removed,
+        "config_change" => s.risk_reason_config_change,
+        "new_permissions" => s.risk_reason_new_permissions,
+        "deprecated" => s.risk_reason_deprecated,
+        "security_fix" => s.risk_reason_security_fix,
+        "feature" => s.risk_reason_feature,
+        "bugfix" => s.risk_reason_bugfix,
+        "bugfix_only" => s.risk_reason_bugfix_only,
+        "patch_release" => s.risk_reason_patch_release,
+        "unclassified_notes" => s.risk_reason_unclassified_notes,
+        "no_notes" => s.risk_reason_no_notes,
+        "notes_unavailable" => s.risk_reason_notes_unavailable,
+        "not_analyzed" => s.risk_reason_not_analyzed,
+        "rebuild" => s.risk_reason_rebuild,
+        "ai_high_risk" => s.risk_reason_ai_high_risk,
+        "ai_breaking_quote" => s.risk_reason_ai_breaking_quote,
+        "ai_low_risk" => s.risk_reason_ai_low_risk,
+        other => other,
+    }
+}
+
+/// One line's risk summary: level, score when known, main reason. Unknown is
+/// said as unknown, never dressed up as low.
+pub fn risk_summary(u: &Update) -> String {
+    let assessment = u.risk_assessment();
+    let reason = assessment.reasons.first().map_or("", |code| risk_reason_label(code));
+    match assessment.score {
+        Some(score) => fill(
+            s().digest_risk,
+            &[
+                ("level", risk_level_label(&assessment.level).to_string()),
+                ("score", score.to_string()),
+                ("reason", reason.to_string()),
+            ],
+        ),
+        None => fill(s().digest_risk_unknown, &[("reason", reason.to_string())]),
+    }
+}
+
 /// Title, text and priority of the daily message.
 pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
     // Finished one-shot jobs are part of an application's update, not news of their own.
@@ -204,10 +261,15 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
             ("waiting", waiting.len().to_string()),
         ],
     )];
-    // Failures first, then what the notes call risky.
+    // Failures first, then waiting updates by risk: high, medium, unknown, low.
     let mut ordered: Vec<&Update> = updates.iter().collect();
     ordered.sort_by_key(|u| {
-        (!matches!(u.status.as_str(), "failed" | "rolled_back"), u.status != "pending", u.risk.as_deref() != Some("high"))
+        (
+            !matches!(u.status.as_str(), "failed" | "rolled_back"),
+            u.status != "pending",
+            u.risk_assessment().rank(),
+            std::cmp::Reverse(u.risk_assessment().score.unwrap_or(-1)),
+        )
     });
     for u in ordered.iter().take(10) {
         let mut line = format!("• {} {}", name(&u.key), version(u));
@@ -217,7 +279,11 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
                 line.push_str(s.digest_rolled_back);
             }
         } else if u.status == "pending" {
-            line.push_str(&format!(" : {}", fill(s.digest_waiting_line, &[("reason", reason(u.reason.as_deref().unwrap_or("approval required")).to_string())])));
+            line.push_str(&format!(
+                " : {} — {}",
+                fill(s.digest_waiting_line, &[("reason", reason(u.reason.as_deref().unwrap_or("approval required")).to_string())]),
+                risk_summary(u)
+            ));
         } else if let Some(summary) = &u.summary {
             line.push_str(&format!(" : {summary}"));
         } else if u.notes_kind.as_deref() == Some("none") {
@@ -307,6 +373,30 @@ mod tests {
         assert_eq!((title.as_str(), priority), ("Dozy: 1 failure", 4));
         assert!(text.find("• b 1 → 2").unwrap() < text.find("• a 1 → 2").unwrap());
         assert!(compose(&[], false).1.contains("No updates"));
+        // Waiting lines carry the risk summary, riskiest first, unknown named.
+        let waiting = |key: &str, level: &str, score: Option<i64>, code: &str| Update {
+            key: key.into(),
+            status: "pending".into(),
+            from_version: Some("1".into()),
+            to_version: Some("2".into()),
+            reason: Some("risk score".into()),
+            risk_level: Some(level.into()),
+            risk_score: score,
+            risk_reasons: vec![code.into()],
+            ..Default::default()
+        };
+        let (_, text, _) = compose(
+            &[
+                waiting("low/low", "low", Some(10), "bugfix_only"),
+                waiting("unk/unk", "unknown", None, "no_notes"),
+                waiting("high/high", "high", Some(85), "breaking"),
+            ],
+            false,
+        );
+        assert!(text.find("• high").unwrap() < text.find("• unk").unwrap(), "{text}");
+        assert!(text.find("• unk").unwrap() < text.find("• low").unwrap(), "{text}");
+        assert!(text.contains("risk high (85/100)"), "{text}");
+        assert!(text.contains("risk unknown"), "{text}");
     }
 }
 

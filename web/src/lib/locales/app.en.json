@@ -229,5 +229,14 @@
   "settings.push.testFailed_one": "Sending failed for {count} device. See Dozy's log.",
   "webhooks.name_required": "Give the webhook a name.",
   "format.pill.skipped": "Skipped",
-  "format.pill.snoozed": "Snoozed"
+  "format.pill.snoozed": "Snoozed",
+  "format.word.medium": "medium",
+  "format.word.unknown": "unknown",
+  "settings.updates.riskThreshold": "Hold when the risk score reaches",
+  "settings.updates.riskThresholdNote": "0–100 from the release notes (breaking changes, migrations, removals…). At or above this score, an auto update waits for you. Default 60.",
+  "settings.updates.unknownRisk": "When the risk is unknown (no notes)",
+  "settings.updates.unknownRiskNote": "Unknown is never shown as low. Choose whether it also holds an auto update.",
+  "settings.updates.unknownRisk.ask": "Always wait for me",
+  "settings.updates.unknownRisk.stateful": "Wait only for services with data",
+  "settings.updates.unknownRisk.never": "Never hold for this alone"
 }

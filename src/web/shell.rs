@@ -45,6 +45,16 @@ pub(super) fn reply(app: &App, mut data: Value) -> Reply {
     Ok(Json(data).into_response())
 }
 
+/// The compact risk badge data tables and the home page show.
+pub(super) fn risk_badge(u: &Update) -> Value {
+    let assessment = u.risk_assessment();
+    json!({
+        "level": assessment.level,
+        "score": assessment.score,
+        "reason": assessment.reasons.first(),
+    })
+}
+
 pub(super) fn row(u: &Update) -> Value {
     json!({
         "id": u.id,
@@ -55,6 +65,7 @@ pub(super) fn row(u: &Update) -> Value {
         "status": if u.scheduled() { "scheduled" } else { &u.status },
         "applied_at": u.applied_at,
         "defer_until": u.defer_until,
+        "risk": risk_badge(u),
     })
 }
 

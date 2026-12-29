@@ -8,7 +8,7 @@ pub use sections::{Github, Ntfy, Secret, Service, Webhook};
 pub use summarizer::{Backend, Brain};
 
 use crate::i18n::{fill, s};
-use crate::policy::Lane;
+use crate::policy::{Lane, UnknownRisk};
 use anyhow::{Context, Result, bail};
 use axum::http::HeaderName;
 use serde::Deserialize;
@@ -62,6 +62,12 @@ pub struct Config {
     /// How long a new image must have been seen before Dozy applies it by itself.
     #[serde(default = "default_min_age")]
     pub min_age: String,
+    /// Notes risk score (0-100) at or above which an auto update waits (#17).
+    #[serde(default = "default_risk_threshold")]
+    pub risk_threshold: i64,
+    /// What an unknown risk (no notes) does on the auto lane.
+    #[serde(default)]
+    pub unknown_risk: UnknownRisk,
     /// Where database dumps are written by your backup job.
     pub backup_dir: Option<PathBuf>,
     #[serde(default = "default_backup_age")]
@@ -81,6 +87,7 @@ pub struct Config {
 
 fn default_true() -> bool { true }
 fn default_min_age() -> String { "0s".into() }
+fn default_risk_threshold() -> i64 { 60 }
 fn default_backup_age() -> String { "24h".into() }
 fn default_data_dir() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -246,6 +253,9 @@ impl Config {
             service.min_age = service.min_age.take().filter(|v| !v.is_empty());
         }
         config.language = normalize_language(&config.language);
+        if !(1..=100).contains(&config.risk_threshold) {
+            bail!("{}", s().err_risk_threshold);
+        }
         duration(&config.min_age)?;
         for service in config.services.values() {
             if let Some(age) = &service.min_age {
@@ -316,6 +326,7 @@ fn apply_env_overrides(table: &mut toml::Table) -> Result<Vec<String>> {
         ("DOZY_UPDATE_AT", "update_at"),
         ("DOZY_DEFAULT_LANE", "default_lane"),
         ("DOZY_MIN_AGE", "min_age"),
+        ("DOZY_UNKNOWN_RISK", "unknown_risk"),
         ("DOZY_BACKUP_DIR", "backup_dir"),
         ("DOZY_BACKUP_MAX_AGE", "backup_max_age"),
     ] {
@@ -332,6 +343,10 @@ fn apply_env_overrides(table: &mut toml::Table) -> Result<Vec<String>> {
             };
             set(table, env, field, toml::Value::from(parsed));
         }
+    }
+    if let Ok(value) = std::env::var("DOZY_RISK_THRESHOLD") {
+        let parsed: i64 = value.trim().parse().map_err(|_| anyhow::anyhow!("DOZY_RISK_THRESHOLD must be a number from 1 to 100"))?;
+        set(table, "DOZY_RISK_THRESHOLD", "risk_threshold", toml::Value::from(parsed));
     }
     if let Ok(value) = std::env::var("DOZY_CHECKPOINTS") {
         let items: Vec<toml::Value> = value.split(',').map(|v| toml::Value::from(v.trim())).filter(|v| !v.as_str().unwrap_or("").is_empty()).collect();

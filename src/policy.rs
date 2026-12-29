@@ -100,7 +100,31 @@ pub enum Lane {
     Never,
 }
 
-#[derive(Debug, Default)]
+/// What an update whose risk is unknown (no notes to analyze) does on the
+/// auto lane. The default holds only services with data.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnknownRisk {
+    /// Always wait for the owner.
+    Ask,
+    /// Wait only when the service has data (a backup is configured).
+    #[default]
+    Stateful,
+    /// Show it, never hold for this alone.
+    Never,
+}
+
+impl UnknownRisk {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnknownRisk::Ask => "ask",
+            UnknownRisk::Stateful => "stateful",
+            UnknownRisk::Never => "never",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct Candidate<'a> {
     pub floor: Lane,
     pub from_version: Option<&'a str>,
@@ -113,6 +137,47 @@ pub struct Candidate<'a> {
     pub backup_fresh: bool,
     /// The image has been around for at least the chosen delay.
     pub mature: bool,
+    /// Deterministic notes score (#17), `None` when unknown. It only adds a
+    /// hold; it never authorizes what the lane, backup or age would refuse.
+    pub risk_score: Option<i64>,
+    pub risk_level: Option<&'a str>,
+    /// Hold at or above this score (Settings, default 60).
+    pub risk_threshold: i64,
+    pub unknown_risk: UnknownRisk,
+}
+
+impl Default for Candidate<'_> {
+    fn default() -> Self {
+        Candidate {
+            floor: Lane::default(),
+            from_version: None,
+            to_version: None,
+            risk: None,
+            summary_failed: false,
+            stateful: false,
+            backup_fresh: false,
+            mature: false,
+            risk_score: None,
+            risk_level: None,
+            risk_threshold: 60,
+            unknown_risk: UnknownRisk::default(),
+        }
+    }
+}
+
+/// The score guard: a known score at or above the threshold.
+fn risk_holds(c: &Candidate) -> bool {
+    c.risk_score.is_some_and(|score| score >= c.risk_threshold)
+}
+
+/// The unknown guard, per the owner's setting.
+fn unknown_holds(c: &Candidate) -> bool {
+    c.risk_level == Some("unknown")
+        && match c.unknown_risk {
+            UnknownRisk::Ask => true,
+            UnknownRisk::Stateful => c.stateful,
+            UnknownRisk::Never => false,
+        }
 }
 
 /// `Ok(())` means apply now; otherwise the reason to wait for the owner.
@@ -126,8 +191,14 @@ pub fn may_apply(c: &Candidate) -> Result<(), &'static str> {
     if c.risk == Some("high") {
         return Err("breaking changes");
     }
+    if risk_holds(c) {
+        return Err("risk score");
+    }
     if c.stateful && !c.backup_fresh {
         return Err("no fresh backup");
+    }
+    if unknown_holds(c) {
+        return Err("unknown risk");
     }
     if c.stateful && c.summary_failed {
         return Err("no summary");
@@ -145,6 +216,8 @@ pub fn overridden_guards(c: &Candidate) -> Vec<&'static str> {
     let mut guards = Vec::new();
     if major_bump(c.from_version, c.to_version) { guards.push("major version"); }
     if c.risk == Some("high") { guards.push("breaking changes"); }
+    if risk_holds(c) { guards.push("risk score"); }
+    if unknown_holds(c) { guards.push("unknown risk"); }
     if c.stateful && c.summary_failed { guards.push("no summary"); }
     if !c.mature { guards.push("maturing"); }
     guards
@@ -200,6 +273,34 @@ mod tests {
         let crossed = Candidate { to_version: Some("2.0.0"), risk: Some("high"), mature: false, ..candidate() };
         assert_eq!(overridden_guards(&crossed), ["major version", "breaking changes", "maturing"]);
         assert!(overridden_guards(&candidate()).is_empty());
+    }
+
+    #[test]
+    fn the_risk_score_holds_at_the_threshold_and_never_authorizes() {
+        let scored = |score| Candidate { risk_score: Some(score), risk_level: Some("medium"), ..candidate() };
+        assert_eq!(may_apply(&scored(59)), Ok(()));
+        assert_eq!(may_apply(&scored(60)), Err("risk score"));
+        assert_eq!(overridden_guards(&scored(90)), ["risk score"]);
+        // A low score changes nothing for the other guards.
+        assert!(may_apply(&Candidate { floor: Lane::Never, ..scored(0) }).is_err());
+        assert_eq!(may_apply(&Candidate { stateful: true, ..scored(0) }), Err("no fresh backup"));
+        assert_eq!(may_apply(&Candidate { mature: false, ..scored(0) }), Err("maturing"));
+        // The threshold is the owner's: raising it lets a medium score pass.
+        assert_eq!(may_apply(&Candidate { risk_threshold: 95, ..scored(90) }), Ok(()));
+    }
+
+    #[test]
+    fn unknown_risk_follows_its_setting() {
+        let unknown = Candidate { risk_level: Some("unknown"), ..candidate() };
+        // Default: stateless passes, stateful (with a fresh backup) waits.
+        assert_eq!(may_apply(&unknown), Ok(()));
+        let stateful = Candidate { stateful: true, backup_fresh: true, ..unknown };
+        assert_eq!(may_apply(&stateful), Err("unknown risk"));
+        assert_eq!(overridden_guards(&stateful), ["unknown risk"]);
+        assert_eq!(may_apply(&Candidate { unknown_risk: UnknownRisk::Ask, ..unknown }), Err("unknown risk"));
+        assert_eq!(may_apply(&Candidate { unknown_risk: UnknownRisk::Never, ..stateful }), Ok(()));
+        // No fresh backup stays the reason (and the hard stop) for stateful.
+        assert_eq!(may_apply(&Candidate { backup_fresh: false, ..stateful }), Err("no fresh backup"));
     }
 
     #[test]

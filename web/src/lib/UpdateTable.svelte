@@ -2,6 +2,7 @@
   import { when } from './format.js';
   import Link from './Link.svelte';
   import Pill from './Pill.svelte';
+  import RiskBadge from './RiskBadge.svelte';
   import { t } from './i18n.svelte.js';
 
   let { updates = [] } = $props();
@@ -17,6 +18,7 @@
         <td><b><Link href={`/update/${update.id}`}>{update.name}</Link></b></td>
         <td>
           <Pill status={update.status} />
+          <RiskBadge risk={update.risk} />
           {#if update.status === 'snoozed' && update.defer_until}
             <span class="sub">{when(update.defer_until)}</span>
           {/if}

@@ -158,6 +158,8 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
                 crate::policy::Lane::Never => "never",
             },
             "min_age": app.config().min_age,
+            "risk_threshold": app.config().risk_threshold.to_string(),
+            "unknown_risk": app.config().unknown_risk.as_str(),
             "auto_rollback": if app.config().auto_rollback { "yes" } else { "no" },
             "digest_at": app.config().digest_at,
             "language": app.config().language,
@@ -217,13 +219,32 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(no) = refused(&headers) {
         return no;
     }
+    // The risk threshold is a number; anything else is refused here with a
+    // readable message instead of a TOML type error downstream.
+    let threshold = field(&form, "risk_threshold");
+    let threshold = if threshold.is_empty() {
+        app.config().risk_threshold
+    } else {
+        match threshold.parse::<i64>() {
+            Ok(value) if (1..=100).contains(&value) => value,
+            _ => return invalid(s().err_risk_threshold),
+        }
+    };
+    let unknown_risk = field(&form, "unknown_risk");
+    if !unknown_risk.is_empty() && !["ask", "stateful", "never"].contains(&unknown_risk) {
+        return invalid(s().err_unknown_risk);
+    }
     let mut pairs = vec![
         ("update_at", toml::Value::from(field(&form, "update_at"))),
         ("digest_at", toml::Value::from(field(&form, "digest_at"))),
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
+        ("risk_threshold", toml::Value::from(threshold)),
         ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
     ];
+    if !unknown_risk.is_empty() {
+        pairs.push(("unknown_risk", toml::Value::from(unknown_risk)));
+    }
     // Absent or empty means "unchanged": normalizing "" would flip fr to en.
     if !field(&form, "language").is_empty() {
         pairs.push(("language", toml::Value::from(config::normalize_language(field(&form, "language")))));

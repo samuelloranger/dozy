@@ -77,6 +77,8 @@ strings! {
     reason_snoozed: "snoozed, it will be proposed again on its own", "reportée, elle sera reproposée d’elle-même";
     reason_snooze_expired: "the snooze ended", "le report est terminé";
     reason_pinned: "service pinned until its date", "service épinglé jusqu’à sa date";
+    reason_risk_score: "risk score at or above your threshold", "score de risque au seuil ou au-dessus";
+    reason_unknown_risk: "risk unknown (no notes to analyze)", "risque inconnu (aucune note à analyser)";
 
     // Notifications (ntfy and Web Push share these).
     notify_update_failed_title: "Dozy: an update failed", "Dozy : une mise à jour a échoué";
@@ -113,6 +115,31 @@ strings! {
     digest_major: " (major)", " (majeure)";
     digest_failed_deploys: "Failed deployments: {n}.", "Déploiements en échec : {n}.";
     digest_pins_expiring: "Pins expiring soon: {list}", "Épingles qui expirent bientôt : {list}";
+    digest_risk: "risk {level} ({score}/100): {reason}", "risque {level} ({score}/100) : {reason}";
+    digest_risk_unknown: "risk unknown: {reason}", "risque inconnu : {reason}";
+    risk_level_low: "low", "faible";
+    risk_level_medium: "medium", "moyen";
+    risk_level_high: "high", "élevé";
+    risk_level_unknown: "unknown", "inconnu";
+    risk_reason_breaking: "breaking change named in the notes", "changement cassant nommé dans les notes";
+    risk_reason_db_migration: "database migration", "migration de base de données";
+    risk_reason_removed: "something was removed", "quelque chose a été supprimé";
+    risk_reason_config_change: "configuration change needed", "changement de configuration requis";
+    risk_reason_new_permissions: "new permissions needed", "nouvelles permissions requises";
+    risk_reason_deprecated: "deprecation announced", "dépréciation annoncée";
+    risk_reason_security_fix: "security fix", "correctif de sécurité";
+    risk_reason_feature: "new feature", "nouvelle fonctionnalité";
+    risk_reason_bugfix: "bug fixes", "corrections de bugs";
+    risk_reason_bugfix_only: "bug fixes only", "corrections de bugs seulement";
+    risk_reason_patch_release: "quiet patch release", "version patch sans signal";
+    risk_reason_unclassified_notes: "notes with no known signal", "notes sans signal connu";
+    risk_reason_no_notes: "no notes found", "aucune note trouvée";
+    risk_reason_notes_unavailable: "notes could not be fetched", "notes impossibles à récupérer";
+    risk_reason_not_analyzed: "notes not analyzed yet", "notes pas encore analysées";
+    risk_reason_rebuild: "image rebuild, same application version", "reconstruction d’image, même version de l’application";
+    risk_reason_ai_high_risk: "the summarizer rates it high risk", "le résumeur le juge à risque élevé";
+    risk_reason_ai_breaking_quote: "the summarizer quoted a breaking change", "le résumeur a cité un changement cassant";
+    risk_reason_ai_low_risk: "the summarizer rates it low risk", "le résumeur le juge à faible risque";
 
     // API errors shown in the interface.
     api_page_unavailable: "Page unavailable. See Dozy's log.", "Page indisponible. Voir le journal de Dozy.";
@@ -210,6 +237,8 @@ strings! {
     err_bad_duration: "bad duration `{text}`", "durée invalide `{text}`";
     err_bad_duration_unit: "bad duration `{text}`: use s, m, h or d", "durée invalide `{text}` : utilise s, m, h ou d";
     err_probe_http: "probe must be an http address", "probe doit être une adresse http";
+    err_unknown_risk: "unknown_risk must be ask, stateful or never", "unknown_risk doit être ask, stateful ou never";
+    err_risk_threshold: "risk_threshold must be a number from 1 to 100", "risk_threshold doit être un nombre de 1 à 100";
     err_backup_dir_missing: "a service declares `backup` but `backup_dir` is not set", "un service déclare `backup` mais `backup_dir` n’est pas réglé";
     err_checkpoints: "checkpoints must be a non-empty increasing list", "checkpoints doit être une liste croissante non vide";
     err_listen_auth: "a non-loopback listen address requires both auth_header and proxy_secret", "une adresse d’écoute non-loopback exige auth_header et proxy_secret";
