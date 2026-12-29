@@ -11,8 +11,10 @@ const ACTIONS = [
   'hold',
   'release',
   'rollback',
+  'rollback_failed',
   'bump',
   'restart',
+  'restart_failed',
   'deploy',
   'self_update',
   'settings_change',
@@ -36,6 +38,21 @@ const REASONS = [
   'maturing',
   'found on request',
   'force apply',
+  'restart loop',
+  'healthcheck unhealthy',
+  'out of memory',
+  'exited on its own',
+  'probe failing',
+  'never started',
+  'interrupted',
+  'backup failed',
+  'changed since',
+  'excluded',
+  'not waiting',
+  'shutting down',
+  'deployed',
+  'no change',
+  'the service did not come up with the new image',
 ];
 
 const GUARDS = [...REASONS, 'stateful service', 'excluded lane'];
@@ -51,6 +68,9 @@ export function actorLabel(decision) {
 
 export function reasonLabel(reason) {
   if (!reason) return '';
+  // Codes that carry a parameter.
+  if (reason.startsWith('tag ')) return t('decisions.reason.tag', { tag: reason.slice(4) });
+  if (reason.startsWith('failed: ')) return t('decisions.reason.failed', { detail: reason.slice(8) });
   return REASONS.includes(reason) ? t(`decisions.reason.${reason}`) : reason;
 }
 
@@ -58,4 +78,4 @@ export function guardLabel(guard) {
   return GUARDS.includes(guard) ? t(`decisions.guard.${guard}`) : guard;
 }
 
-export const ACTION_FILTERS = ['', 'apply', 'force', 'wait', 'hold', 'rollback', 'deploy', 'settings_change'];
+export const ACTION_FILTERS = ['', ...ACTIONS.filter((action) => !['skip', 'snooze', 'pin'].includes(action))];

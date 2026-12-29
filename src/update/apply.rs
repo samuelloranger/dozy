@@ -63,18 +63,28 @@ pub async fn force(app: &App, id: i64, actor: Actor, reason: Option<String>) -> 
 async fn apply_with(app: &App, id: i64, actor: Actor, force_reason: Option<Option<String>>) -> Result<()> {
     let result = apply_inner(app, id, &actor, force_reason.as_ref()).await;
     if let Err(e) = &result {
-        app.store.set_error(id, &format!("{e:#}"))?;
-        if let Ok(Some(u)) = app.store.update(id) {
-            journal(app, NewDecision::new(action::APPLY_FAILED, actor).update(id, &u.key).reason(format!("{e:#}")));
-        }
+        not_applied(app, id, actor, e)?;
     }
     result
+}
+
+/// An apply that did not happen: kept on the update and written to the trail.
+pub fn not_applied(app: &App, id: i64, actor: Actor, cause: &anyhow::Error) -> Result<()> {
+    app.store.set_error(id, &format!("{cause:#}"))?;
+    if let Some(u) = app.store.update(id)? {
+        journal(app, NewDecision::new(action::APPLY_FAILED, actor).update(id, &u.key).reason(format!("{cause:#}")));
+    }
+    Ok(())
 }
 
 async fn apply_inner(app: &App, id: i64, actor: &Actor, force_reason: Option<&Option<String>>) -> Result<()> {
     let _lock = lock(&app.config.data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
+    // Guards a human may override, read now: a pull and a recreation take long enough for
+    // an image to mature meanwhile. The backup and the never lane are hard stops above.
+    let guards: Vec<String> = crate::policy::overridden_guards(&super::rules::candidate(app, c, &u))
+        .iter().map(|g| g.to_string()).collect();
     if docker::image(&u.to_image).await.is_err() {
         docker::pull(u.target_digest.as_deref().context("the image is gone and its digest unknown")?).await?;
     }
@@ -107,10 +117,6 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, force_reason: Option<&Op
         app.store.clear_new_tag(&u.key)?;
     }
     app.store.start_watch(id, now())?;
-    // Guards a human may override; backup freshness and the never lane are
-    // hard stops in preflight/waiting and can never appear here.
-    let guards: Vec<String> = crate::policy::overridden_guards(&super::rules::candidate(app, c, &u))
-        .iter().map(|g| g.to_string()).collect();
     let forced = force_reason.is_some() && !guards.is_empty();
     let reason = if forced {
         force_reason.and_then(|r| r.as_deref()).map(str::trim).filter(|r| !r.is_empty())

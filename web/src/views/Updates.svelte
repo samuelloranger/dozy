@@ -38,8 +38,9 @@
       const trail = new URLSearchParams();
       if (action) trail.set('action', action);
       if (q.trim()) trail.set('q', q.trim());
-      decisions = (await apiGet(`/api/decisions?${trail}`)).decisions;
+      const answer = await apiGet(`/api/decisions?${trail}`);
       if (current !== requestId) return;
+      decisions = answer.decisions;
       data = json;
       error = '';
     } catch (e) {

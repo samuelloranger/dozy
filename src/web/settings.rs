@@ -48,15 +48,40 @@ fn stored_overlay(app: &App, key: &str) -> anyhow::Result<toml::Table> {
 /// persists it as the database overlay. Saving restarts Dozy (see `saved`),
 /// so every field here is restart-required by construction.
 pub(super) fn save_config_change(app: &App, change: toml::Table, actor: crate::store::Actor) -> Result<(), String> {
-    // Field names only in the audit trail: values can be secrets.
-    let fields: Vec<String> = change.keys().cloned().collect();
-    store_overlay(app, &checked_overlay(app, change)?)?;
+    let before = stored_overlay(app, "config_overlay").map_err(|e| format!("{e:#}"))?;
+    let after = checked_overlay(app, change)?;
+    store_overlay(app, &after)?;
+    let mut fields = Vec::new();
+    changed(&before, &after, "", &mut fields);
     journal_settings(app, actor, &fields);
     Ok(())
 }
 
+/// The settings that differ, by name only: values can be secrets.
+fn changed(before: &toml::Table, after: &toml::Table, prefix: &str, out: &mut Vec<String>) {
+    let blank = |v: Option<&toml::Value>| {
+        v.is_none_or(|v| v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty))
+    };
+    let empty = toml::Table::new();
+    for key in before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>() {
+        let (old, new) = (before.get(key), after.get(key));
+        if old == new || (blank(old) && blank(new)) {
+            continue;
+        }
+        let name = format!("{prefix}{key}");
+        let table = |v: Option<&toml::Value>| v.map_or(Some(empty.clone()), |v| v.as_table().cloned());
+        match (table(old), table(new)) {
+            (Some(old), Some(new)) => changed(&old, &new, &format!("{name}."), out),
+            _ => out.push(name),
+        }
+    }
+}
+
 /// One settings-change audit entry. Best-effort, like every journal write.
 pub(super) fn journal_settings(app: &App, actor: crate::store::Actor, fields: &[String]) {
+    if fields.is_empty() {
+        return;
+    }
     let entry = crate::store::NewDecision::new(crate::store::action::SETTINGS_CHANGE, actor)
         .reason(fields.join(", "));
     if let Err(e) = app.store.record_decision(&entry) {
@@ -332,6 +357,14 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     for (path, value) in secrets {
         crate::config::secrets::encrypt_to_file(&path, &value)?;
     }
+    let mut fields = Vec::new();
+    changed(&stored_overlay(&app, "config_overlay")?, &overlay, "", &mut fields);
+    // A token replaced in place changes no setting: name it all the same.
+    for name in ["ntfy_token", "github_token"] {
+        if !field(&form, name).is_empty() {
+            fields.push(name.to_string());
+        }
+    }
     if let Err(e) = store_overlay(&app, &overlay) {
         return Ok(invalid(&e));
     }
@@ -342,8 +375,6 @@ pub(super) async fn save_general(State(app): State<Arc<App>>, headers: HeaderMap
     if let Some(url) = disabled_url {
         app.store.set_meta("ntfy_bound_url", &url)?;
     }
-    // Field names only: token fields are named, never valued.
-    let fields: Vec<String> = form.keys().cloned().collect();
     journal_settings(&app, actor(&app, &headers), &fields);
     Ok(saved(&app, note))
 }
@@ -423,12 +454,17 @@ pub(super) async fn save_brain(State(app): State<Arc<App>>, headers: HeaderMap, 
         if !key.is_empty() {
             crate::config::secrets::encrypt_to_file(&key_path, key).map_err(|e| format!("{e:#}"))?;
         }
+        let mut fields = Vec::new();
+        let before = stored_overlay(&app, "brain_overlay").map_err(|e| format!("{e:#}"))?;
+        changed(&before, &overlay, "brain.", &mut fields);
+        if !key.is_empty() {
+            fields.push("brain.api_key".to_string());
+        }
         let text = config::overlay_text(&overlay).map_err(|e| format!("{e:#}"))?;
-        app.store.set_setting("brain_overlay", &text).map_err(|e| format!("{e:#}"))
+        app.store.set_setting("brain_overlay", &text).map_err(|e| format!("{e:#}"))?;
+        journal_settings(&app, actor(&app, &headers), &fields);
+        Ok(())
     })();
-    if persisted.is_ok() {
-        journal_settings(&app, actor(&app, &headers), &["brain".to_string()]);
-    }
     Ok(match persisted {
         Ok(()) => saved(&app, note),
         Err(e) => invalid(&e),
@@ -500,9 +536,11 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
     };
     let entry = crate::store::NewDecision::new(crate::store::action::SELF_UPDATE, actor(&app, &headers))
         .reason(format!("{} -> {}", crate::version::CURRENT, available.tag));
-    if let Err(e) = app.store.record_decision(&entry) {
-        eprintln!("decisions audit: {e:#}");
-    }
+    let record = || {
+        if let Err(e) = app.store.record_decision(&entry) {
+            eprintln!("decisions audit: {e:#}");
+        }
+    };
     if std::env::var_os("INVOCATION_ID").is_some() {
         if let Err(e) = crate::self_update::spawn_verifier(&binary, &app.config.listen, &available.tag, &app.config.language) {
             // No verifier, no blind restart: put the previous binary back and
@@ -510,9 +548,11 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
             let _ = crate::self_update::rollback_binary();
             return invalid(&crate::i18n::fill(s().self_update_verifier_failed, &[("error", format!("{e:#}"))]));
         }
+        record();
         let _ = app.store.set_meta("self_update_available", "");
         saved(&app, s().api_self_update_restarting)
     } else {
+        record();
         let _ = app.store.set_meta("self_update_available", "");
         Json(json!({ "note": s().api_self_update_manual_restart })).into_response()
     }

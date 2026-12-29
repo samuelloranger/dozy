@@ -20,6 +20,16 @@ pub async fn rollback(app: &App, id: i64, reason: &str, actor: Actor) -> Result<
 
 /// For the observer, which already holds the lock.
 pub async fn rollback_locked(app: &App, id: i64, reason: &str, actor: Actor) -> Result<()> {
+    let result = roll_back(app, id, reason, actor.clone()).await;
+    if let Err(e) = &result
+        && let Some(u) = app.store.update(id)?
+    {
+        journal(app, NewDecision::new(action::ROLLBACK_FAILED, actor).update(id, &u.key).reason(format!("{e:#}")));
+    }
+    result
+}
+
+async fn roll_back(app: &App, id: i64, reason: &str, actor: Actor) -> Result<()> {
     let u = app.store.update(id)?.ok_or_else(|| anyhow!("{}", fill(s().err_no_update, &[("id", id.to_string())])))?;
     if !matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested" | "stopped") {
         bail!("{}", fill(s().err_cannot_roll_back, &[("id", id.to_string()), ("status", u.status.clone())]));
@@ -49,6 +59,14 @@ pub async fn rollback_locked(app: &App, id: i64, reason: &str, actor: Actor) -> 
 
 /// `docker compose restart`, then whatever lives in that container's network.
 pub async fn restart(app: &App, key: &str, actor: Actor) -> Result<()> {
+    let result = restart_now(app, key, actor.clone()).await;
+    if let Err(e) = &result {
+        journal(app, NewDecision::new(action::RESTART_FAILED, actor).service(key).reason(format!("{e:#}")));
+    }
+    result
+}
+
+async fn restart_now(app: &App, key: &str, actor: Actor) -> Result<()> {
     if stopping(app) {
         bail!("shutting down");
     }

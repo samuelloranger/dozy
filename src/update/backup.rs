@@ -5,7 +5,7 @@ use super::backup_fresh;
 use crate::i18n::{fill, s};
 use crate::store::Actor;
 use crate::{App, notify};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,18 +32,22 @@ async fn back_up_then_apply(app: &App, id: i64, actor: Actor, force_reason: Opti
     let (u, _) = match waiting(app, id).await {
         Ok(found) => found,
         Err(e) => {
-            app.store.set_error(id, &format!("{e:#}"))?;
+            super::not_applied(app, id, actor, &e)?;
             return Err(e);
         }
     };
     // One backup at a time: whoever waited may find the dump already made.
     let _one = app.backup_run.lock().await;
     if !backup_fresh(app, &u.key) {
-        let command = app.config.backup_command.as_deref().context(s().err_no_backup_command)?;
+        let Some(command) = app.config.backup_command.as_deref() else {
+            let e = anyhow!("{}", s().err_no_backup_command);
+            super::not_applied(app, id, actor, &e)?;
+            return Err(e);
+        };
         if let Err(e) = take_backup(command, Duration::from_secs(1800)).await {
             // The job may cover many services: what counts is the dump of this one.
             if !backup_fresh(app, &u.key) {
-                app.store.set_error(id, "backup failed")?;
+                super::not_applied(app, id, actor, &anyhow!("backup failed"))?;
                 return Err(e);
             }
             eprintln!("back up and apply {id}: {e:#}");

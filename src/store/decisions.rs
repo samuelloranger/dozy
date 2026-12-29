@@ -19,16 +19,14 @@ pub mod action {
     pub const HOLD: &str = "hold";
     pub const RELEASE: &str = "release";
     pub const ROLLBACK: &str = "rollback";
+    pub const ROLLBACK_FAILED: &str = "rollback_failed";
+    pub const RESTART_FAILED: &str = "restart_failed";
     pub const BUMP: &str = "bump";
     pub const RESTART: &str = "restart";
     pub const DEPLOY: &str = "deploy";
     pub const SELF_UPDATE: &str = "self_update";
     pub const SETTINGS_CHANGE: &str = "settings_change";
-    // Bypass actions (issues #3-#6): reserved here so they journal the same way.
     pub const FORCE: &str = "force";
-    pub const SKIP: &str = "skip";
-    pub const SNOOZE: &str = "snooze";
-    pub const PIN: &str = "pin";
 }
 
 /// Who decided. `kind` is a stable code the page translates; `name` is the
@@ -154,7 +152,8 @@ impl Store {
         limit: i64,
     ) -> Result<Vec<Decision>> {
         let like = query.map(|q| format!("%{}%", q.replace('%', "\\%").replace('_', "\\_")));
-        let mut stmt = self.db().prepare(
+        let db = self.db();
+        let mut stmt = db.prepare(
             "SELECT id, update_id, service_key, action, actor, actor_name, reason, guards_overridden, created_at
              FROM decisions
              WHERE (?1 IS NULL OR update_id = ?1)
@@ -184,15 +183,16 @@ impl Store {
 mod tests {
     use super::*;
 
-    fn store() -> (Store, std::path::PathBuf) {
-        let path = std::env::temp_dir().join(format!("dozy-decisions-{}.db", std::process::id()));
+    // One file per test: they run side by side.
+    fn store(name: &str) -> (Store, std::path::PathBuf) {
+        let path = std::env::temp_dir().join(format!("dozy-decisions-{name}-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         (Store::open(&path).unwrap(), path)
     }
 
     #[test]
     fn entries_round_trip_with_actor_reason_and_guards() {
-        let (store, path) = store();
+        let (store, path) = store("round-trip");
         store
             .record_decision(
                 &NewDecision::new(action::APPLY, Actor::human(Some("samuel".into())))
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn old_entries_are_pruned_on_write() {
-        let (store, path) = store();
+        let (store, path) = store("prune");
         store
             .db()
             .execute(

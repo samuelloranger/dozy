@@ -333,6 +333,18 @@ lane = "ask"
   await Bun.sleep(4000);
   check("the new setting is in force", (await read("/api/settings")).updates.min_age === "3d");
   check("the registry was asked, not pulled around", !(await allLogs()).includes("asking the registry failed"));
+
+  // --- the decisions trail ---
+  const trail = (await read("/api/decisions?limit=500")).decisions as any[];
+  const written = (action: string, service: string, more: (d: any) => boolean = () => true) =>
+    trail.some((d) => d.action === action && d.service === service && more(d));
+  check("the auto lane signs what it applies", written("apply", "dozye2e/good", (d) => d.actor === "auto" && d.guards.length === 0), trail);
+  check("approving a major version names that guard", written("apply", "dozye2e/major", (d) => d.actor === "human" && d.guards.includes("major version")), trail.filter((d) => d.service === "dozye2e/major"));
+  check("the backup guard is never listed as overridden", trail.every((d) => !d.guards.includes("no fresh backup")), trail.filter((d) => d.guards.length));
+  check("a refused apply and a failed backup are on the record", written("apply_failed", "dozye2e/stale", (d) => d.reason.includes("no recent backup") || d.reason === "no fresh backup") && written("apply_failed", "dozye2e/stale", (d) => d.reason === "backup failed"), trail.filter((d) => d.service === "dozye2e/stale"));
+  check("rollbacks and restarts are on the record", written("rollback", "dozye2e/major", (d) => d.actor === "cli") && written("restart", "dozye2e/good"), trail);
+  const changes = trail.filter((d) => d.action === "settings_change").map((d) => d.reason);
+  check("a settings change names what changed, and only that", changes.length === 1 && changes[0].includes("default_lane") && changes[0].includes("min_age") && !changes[0].includes("language"), changes);
   if (failures) console.log(await allLogs());
 } catch (error) {
   failures++;

@@ -191,21 +191,21 @@ pub fn rollback_binary_at(binary: &Path) -> Result<()> {
 /// health-check, and roll the binary back when the new one does not answer.
 /// `data_dir`, when the config loaded, is where the recorded available tag is
 /// cleared on success so the page banner does not outlive the update.
-pub async fn apply_from_cli(http: &reqwest::Client, token: Option<&str>, listen: &str, data_dir: Option<&Path>) -> Result<String> {
+pub async fn apply_from_cli(http: &reqwest::Client, token: Option<&str>, listen: &str, data_dir: Option<&Path>) -> Result<(String, Option<String>)> {
     let Some(available) = check(http, token).await? else {
         clear_recorded_available(data_dir);
-        return Ok(fill(s().self_update_up_to_date, &[("version", crate::version::CURRENT.to_string())]));
+        return Ok((fill(s().self_update_up_to_date, &[("version", crate::version::CURRENT.to_string())]), None));
     };
     let tag = available.tag.clone();
     apply(http, token, &available).await?;
     if !crate::install::service_active() {
         clear_recorded_available(data_dir);
-        return Ok(fill(s().self_update_installed_restart, &[("tag", tag)]));
+        return Ok((fill(s().self_update_installed_restart, &[("tag", tag.clone())]), Some(tag)));
     }
     crate::install::restart_service()?;
     if crate::install::healthy(listen, Duration::from_secs(15)) {
         clear_recorded_available(data_dir);
-        Ok(fill(s().self_update_installed_healthy, &[("tag", tag)]))
+        Ok((fill(s().self_update_installed_healthy, &[("tag", tag.clone())]), Some(tag)))
     } else {
         // The recorded tag stays: it is still the available update.
         rollback_binary()?;

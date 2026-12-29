@@ -130,7 +130,7 @@ pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i
             if action == "apply"
                 && let Err(e) = update::preflight(&app, id).await
             {
-                app.store.set_error(id, &format!("{e:#}"))?;
+                update::not_applied(&app, id, actor, &e)?;
                 return Ok(StatusCode::NO_CONTENT.into_response());
             }
             tokio::spawn(async move {
@@ -178,7 +178,7 @@ pub(super) async fn force(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     if let Err(e) = update::preflight(&app, id).await {
-        app.store.set_error(id, &format!("{e:#}"))?;
+        update::not_applied(&app, id, actor, &e)?;
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     tokio::spawn(async move {

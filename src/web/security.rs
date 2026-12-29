@@ -68,8 +68,10 @@ pub(super) fn actor(app: &App, headers: &HeaderMap) -> Actor {
         .config
         .auth_header
         .as_deref()
+        // Such a header carries the credential itself, not a name.
+        .filter(|header| !["authorization", "proxy-authorization", "cookie"].contains(&header.to_ascii_lowercase().as_str()))
         .and_then(|header| headers.get(header))
-        .and_then(|v| v.to_str().ok())
+        .and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .map(|v| v.chars().take(100).collect());

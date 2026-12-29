@@ -54,7 +54,6 @@ pub fn router(app: Arc<App>) -> Router {
     let pages = Router::new()
         .route("/", get(assets::index))
         .route("/updates", get(assets::index))
-        .route("/history", get(assets::index))
         .route("/update/{id}", get(assets::index))
         .route("/services", get(assets::index))
         .route("/service/{project}/{service}", get(assets::index))
