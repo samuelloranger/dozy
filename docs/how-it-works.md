@@ -129,12 +129,12 @@ the service and the version restored, with an optional journaled reason — exec
 from the home card or the update page.
 
 **Automatic rollback is opt-in per service** (Settings → Updates, off by default for
-every service), under the global `auto_rollback` master switch. A log-error spike or a
-healthcheck still starting never triggers it: they only recommend. Even opted in, it only
-covers a stateless service, never the `never` lane or an ignored service, only an update
-Dozy applied itself, and only inside the verification window. Stateful services never
-roll back automatically. Auth, the fresh-backup hard stop and the never lane are
-untouched by verification.
+every service), under the global `auto_rollback` master switch. Only a hard failure, a
+restart or a stopped container triggers it: a log-error spike, a slow healthcheck or a
+missed probe only recommend. Even opted in, it only covers a stateless service, never
+the `never` lane or an ignored service, only an update Dozy applied itself, and only
+inside the verification window. Stateful services never roll back automatically. Auth,
+the fresh-backup hard stop and the never lane are untouched by verification.
 
 ## Verdict and rollback
 

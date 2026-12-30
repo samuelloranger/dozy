@@ -33,7 +33,8 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
     }
     // The verification window ends before the checkpoints do (10m vs 23h by
     // default): judge then, recommend, and keep watching for the final verdict.
-    if u.verification_due() && now - u.applied_at >= window {
+    // No container (a `down`, or one set to ignore) is nothing to judge yet.
+    if c.is_some() && u.verification_due() && now - u.applied_at >= window {
         if verify_now(app, &mut u, c, &observation, now).await? {
             return Ok(()); // rolled back on its own; the row already says so
         }
@@ -41,7 +42,7 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
     pass_checkpoints(app, &mut u, &observation, c, &checkpoints, grace, now)?;
     if u.next_checkpoint as usize >= checkpoints.len() {
         // A window longer than the checkpoints is judged at the conclusion.
-        if u.verification_due() && verify_now(app, &mut u, c, &observation, now).await? {
+        if c.is_some() && u.verification_due() && verify_now(app, &mut u, c, &observation, now).await? {
             return Ok(());
         }
         conclude(&mut u, &observation, checkpoints[0], now).await;

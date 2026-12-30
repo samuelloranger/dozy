@@ -105,7 +105,8 @@
         verification_restarts: json.updates.verification_restarts ?? 'yes',
         verification_probe: json.updates.verification_probe ?? 'yes',
         verification_logs: json.updates.verification_logs ?? 'yes',
-        verification_services: json.updates.verification_services ?? [],
+        // Copied: the toggles edit these rows, and discarding reads them from `data` again.
+        verification_services: (json.updates.verification_services ?? []).map((service) => ({ ...service })),
       });
     } else if (name === 'brain') {
       const { backend, base_url, model, timeout = '', max_input_chars = '' } = json.brain;

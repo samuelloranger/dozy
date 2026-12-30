@@ -67,8 +67,8 @@ pub struct Assessment {
     /// Degraded/failed with a concrete signal recommends a rollback.
     /// A requested stop does not.
     pub recommend_rollback: bool,
-    /// The signal is strong enough to act on without the owner. A log spike
-    /// or a healthcheck still starting only recommends.
+    /// The signal is strong enough to act on without the owner: a hard failure,
+    /// a restart, or a container that is not running. The rest only recommends.
     pub allows_auto_rollback: bool,
 }
 
@@ -125,8 +125,8 @@ pub fn assess(f: &Facts, checks: &Checks) -> Assessment {
         return done(Verdict::Failed, reason, true);
     }
     if o.state != "running" {
-        if o.stop_requested {
-            // Someone stopped it on purpose: degraded, but no rollback push.
+        if o.stop_requested || o.state == "paused" {
+            // Someone stopped or paused it on purpose: degraded, but no rollback push.
             return done(Verdict::Degraded, "stopped", false);
         }
         return done(Verdict::Degraded, "not running", true);
@@ -147,8 +147,9 @@ pub fn assess(f: &Facts, checks: &Checks) -> Assessment {
         signals.push("log errors");
     }
     if let Some(reason) = signals.first() {
-        // A slow start or a noisy log is not proof that the new version is broken.
-        let proven = signals.iter().any(|s| !matches!(*s, "healthcheck starting" | "log errors"));
+        // A slow start, a noisy log or a missed probe is not proof that the new
+        // version is broken; a probe that stays down becomes a hard failure.
+        let proven = signals.contains(&"restarted");
         return Assessment { allows_auto_rollback: proven, ..done(Verdict::Degraded, reason, true) };
     }
     done(Verdict::Healthy, "verified", false)
@@ -269,6 +270,29 @@ mod tests {
         assert_eq!(assess(&probe, &Checks::default()).reason, "probe not answering");
         let answered = Facts { probe_successes: 3, ..probe };
         assert_eq!(assess(&answered, &Checks::default()).verdict, Verdict::Healthy);
+    }
+
+    #[test]
+    fn one_missed_probe_or_a_pause_never_rolls_back_alone() {
+        let missed = Facts {
+            observation: Observation { probe_failures_in_a_row: 1, ..running().observation },
+            probe_configured: true,
+            probe_successes: 19,
+            ..running()
+        };
+        let a = assess(&missed, &Checks::default());
+        assert_eq!((a.reason.as_str(), a.allows_auto_rollback), ("probe not answering", false));
+        // A probe that stays down is a hard failure, which does act.
+        let down = Facts {
+            observation: Observation { probe_failures_in_a_row: policy::PROBE_FAILURES, ..missed.observation.clone() },
+            ..missed
+        };
+        assert!(assess(&down, &Checks::default()).allows_auto_rollback);
+        let paused = Facts {
+            observation: Observation { state: "paused".into(), ..running().observation },
+            ..running()
+        };
+        assert!(!assess(&paused, &Checks::default()).allows_auto_rollback);
     }
 
     #[test]
