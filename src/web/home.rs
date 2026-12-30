@@ -2,7 +2,7 @@
 
 use super::night::night;
 use super::queries::{current_updates, has_proof, is_blind, lacks_notes, needs_attention};
-use super::shell::{Reply, deploy, reply, risk_badge, row};
+use super::shell::{Reply, deploy, reply, risk_badge, row, verification};
 use crate::notify::{name, reason, version};
 use crate::store::{Known, Update};
 use crate::{App, now};
@@ -29,21 +29,32 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
     let checked_at = app.store.meta("checked_at")?.and_then(|v| v.parse::<i64>().ok());
     let check_report = app.store.meta("check_report")?;
     let count = |status: &str| recent.iter().filter(|u| u.status == status).count();
-    let need = |u: &&Update| {
-        json!({
+    // Rollback straight from the card (#8): only when the previous image is
+    // still there and the update is in a rollbackable state.
+    let mut attention_items = Vec::new();
+    for u in &attention {
+        let rollbackable = matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested" | "stopped");
+        let can_rollback = rollbackable && crate::docker::image(&u.from_image).await.is_ok();
+        let short = |image: &str| image.trim_start_matches("sha256:").chars().take(12).collect::<String>();
+        attention_items.push(json!({
             "id": u.id,
+            "key": u.key,
             "name": name(&u.key),
             "version": version(u),
             "status": u.status,
             "reason": reason(u.reason.as_deref().unwrap_or("")),
             "risk": risk_badge(u),
-        })
-    };
+            "verification": verification(u),
+            "can_rollback": can_rollback,
+            "current_version": u.to_version.clone().unwrap_or_else(|| short(&u.to_image)),
+            "restore_version": u.from_version.clone().unwrap_or_else(|| short(&u.from_image)),
+        }));
+    }
     let blind_service = |s: &&Known| json!({ "name": name(&s.key), "proof": has_proof(&app, s), "notes": !lacks_notes(&app, s) });
     let data = json!({
         "checking": checking,
         "check": checked_at.filter(|t| at - t < 3600).zip(check_report).map(|(at, report)| json!({ "at": at, "report": report })),
-        "attention": attention.iter().map(need).collect::<Vec<_>>(),
+        "attention": attention_items,
         "failed_deploys": failed_deploys,
         "deploys": deploys.iter().map(deploy).collect::<Vec<_>>(),
         "scheduled": updates.iter().filter(|u| u.scheduled()).map(row).collect::<Vec<_>>(),

@@ -46,6 +46,16 @@ pub struct Update {
     pub last_error: Option<String>,
     /// When a snoozed update is proposed again (status `snoozed` only).
     pub defer_until: Option<i64>,
+    /// Post-update verification (#19): `healthy`/`degraded`/`failed`, `None`
+    /// until the window ends or a hard failure lands inside it. Stored with
+    /// its evidence so the learning loop (#16) can read it per service.
+    pub verify_verdict: Option<String>,
+    pub verify_reason: Option<String>,
+    pub verify_evidence: Vec<String>,
+    pub verify_at: Option<i64>,
+    pub verify_log_errors: Option<i64>,
+    pub verify_window_seconds: Option<i64>,
+    pub verify_recommend_rollback: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +117,13 @@ impl Update {
             && !matches!(self.reason.as_deref(), Some("apply failed" | "interrupted" | "snooze expired"))
     }
 
+    /// Verification recommends going back and it has not happened yet.
+    pub fn rollback_recommended(&self) -> bool {
+        self.verify_recommend_rollback
+            && matches!(self.verify_verdict.as_deref(), Some("degraded" | "failed"))
+            && !matches!(self.status.as_str(), "rolled_back" | "superseded" | "done")
+    }
+
     /// Something that happened to a running service (as opposed to waiting, or a finished job).
     pub fn happened(&self) -> bool {
         !matches!(self.status.as_str(), "pending" | "held" | "snoozed" | "skipped" | "done")
@@ -138,12 +155,15 @@ pub struct Known {
 pub(super) const UPDATE_COLUMNS: &str = "id, key, image_ref, from_image, to_image, from_version, to_version, from_revision, \
   to_revision, source, applied_at, detected_at, status, reason, stop_requested, probe_failures, probe_successes, \
   next_checkpoint, decided_at, log_excerpt, notes_url, notes_kind, summary, risk, breaking, brain_error, attempts, \
-  origin, target_digest, last_error, to_ref, defer_until, risk_score, risk_level, risk_reasons, risk_findings";
+  origin, target_digest, last_error, to_ref, defer_until, risk_score, risk_level, risk_reasons, risk_findings, \
+  verify_verdict, verify_reason, verify_evidence, verify_at, verify_log_errors, verify_window_seconds, \
+  verify_recommend_rollback";
 
 pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
     let breaking: Option<String> = r.get(24)?;
     let risk_reasons: Option<String> = r.get(34)?;
     let risk_findings: Option<String> = r.get(35)?;
+    let verify_evidence: Option<String> = r.get(38)?;
     Ok(Update {
         id: r.get(0)?, key: r.get(1)?, image_ref: r.get(2)?, from_image: r.get(3)?, to_image: r.get(4)?,
         from_version: r.get(5)?, to_version: r.get(6)?, from_revision: r.get(7)?, to_revision: r.get(8)?,
@@ -157,6 +177,10 @@ pub(super) fn update_row(r: &Row) -> rusqlite::Result<Update> {
         risk_score: r.get(32)?, risk_level: r.get(33)?,
         risk_reasons: risk_reasons.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
         risk_findings: risk_findings.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+        verify_verdict: r.get(36)?, verify_reason: r.get(37)?,
+        verify_evidence: verify_evidence.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+        verify_at: r.get(39)?, verify_log_errors: r.get(40)?, verify_window_seconds: r.get(41)?,
+        verify_recommend_rollback: r.get(42)?,
     })
 }
 

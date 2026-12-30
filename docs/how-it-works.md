@@ -102,21 +102,52 @@ default). With `backup_command` configured, the page offers "back up, then apply
 backup job give a dump its final name only once complete: a recent file counts even if the
 command then fails.
 
+## Post-update verification
+
+Right after an apply, Dozy runs a short **verification window** (`verification_window`,
+`10m` by default, in Settings → Updates — not in `.env`). The verdict is deterministic and
+works with no AI connected; the summarizer cannot soften or hide it:
+
+- **Healthy** — running at the end of the window, no restart, healthcheck/probe answering
+  when configured, no error spike in the recent logs. Marked **Verified** in History.
+- **Degraded** — a concrete signal: it restarted, the healthcheck is still starting, the
+  probe never answered, or error lines in the recent logs reached
+  `verification_log_errors` (10 by default).
+- **Failed** — a hard failure inside the window (restart loop, unhealthy healthcheck, OOM,
+  exited on its own, never started, probe failing). A crash-looping service is marked
+  failed inside the window, with log evidence on the update page.
+
+Which checks run (container health, restart count, HTTP probe, log errors) is set in
+Settings; turning one off only removes its degraded signal — hard failures always fail.
+The verdict, its reason, its evidence and the log-error count are stored on the update
+and journaled in the decisions audit.
+
+On **degraded** or **failed**, rollback is recommended on the home page and in the
+notification (ntfy / Web Push), with the reason; one click — after a confirmation naming
+the service and the version restored, with an optional journaled reason — executes it
+from the home card or the update page.
+
+**Automatic rollback is opt-in per service** (Settings → Updates, off by default for
+every service), under the global `auto_rollback` master switch. Even opted in, it only
+covers a stateless service, never the `never` lane or an ignored service, only an update
+Dozy applied itself, and only inside the verification window. Stateful services never
+roll back automatically. Auth, the fresh-backup hard stop and the never lane are
+untouched by verification.
+
 ## Verdict and rollback
 
-After applying, Dozy watches the service through `checkpoints` — `10m`, `1h`, `6h`, `23h` by
-default. A service still under watch is skipped by the daily run. The final verdict is never
-"healthy" without proof:
+After applying, Dozy also watches the service through `checkpoints` — `10m`, `1h`, `6h`,
+`23h` by default. A service still under watch is skipped by the daily run. The final
+verdict is never "healthy" without proof:
 
 - **Ok** — watched the whole window, and the healthcheck is healthy or the probe succeeded.
 - **Untested** — nothing wrong was seen, but nothing proves it works either.
 - **Failed** — a hard failure was observed.
 - **Stopped** — the service is not running at the end.
 
-The previous image is preserved for rollback. Automatic rollback (`auto_rollback`, on by
-default) happens only when it cannot lose data: a stateless service that broke before the
-first checkpoint. Stateful services never roll back automatically. Manual rollback is always
-available (`dozy rollback <id>`); for a tag bump it restores the previous tag.
+The previous image is preserved for rollback. Manual rollback is available from the home
+card, the update page, or `dozy rollback <id>`; for a tag bump it restores the previous
+tag. The reason you give is written to the decisions audit.
 
 ## Decisions audit
 

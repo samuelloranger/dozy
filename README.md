@@ -37,10 +37,15 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
 - **Applies updates carefully.** Choose automatic, approval-required, or excluded update lanes.
   Major versions, a risk score at or above your threshold (60 by default), unknown risk on a
   service with data, immature images, and missing backups can hold an update for review.
-- **Checks the result over time.** Watches updates through configurable checkpoints and records a
-  verdict backed by health checks or probes. The default final checkpoint is 23 hours after apply.
-- **Keeps recovery close.** Preserves the previous image for rollback. Stateful services require a
-  recent dump before an update can apply.
+- **Checks the result over time.** A short post-update verification window (10 minutes by
+  default) records a deterministic healthy / degraded / failed verdict with evidence —
+  container health, restarts, HTTP probe, log-error spike — then configurable checkpoints
+  watch to a final verdict (23 hours by default). Degraded or failed recommends a rollback
+  on Home and in the notification.
+- **Keeps recovery close.** Preserves the previous image for rollback, one click from the
+  home card with a journaled reason. Automatic rollback is opt-in per service (off by
+  default) and stateless-only. Stateful services require a recent dump before an update
+  can apply.
 - **Defers on purpose.** Skip a version permanently (a newer one is still proposed),
   snooze an update for 1, 7 or 30 days, or pin a service until a date at most 90 days out —
   each reversible and journaled, with a reminder before a pin expires.

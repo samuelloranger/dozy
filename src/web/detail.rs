@@ -1,7 +1,7 @@
 //! One update: what changes, the checkpoints, the proof, and the actions that fit its state.
 
 use super::security::{actor, refused};
-use super::shell::{Reply, error, reply};
+use super::shell::{Reply, error, reply, verification};
 use crate::config::Backend;
 use crate::i18n::s;
 use crate::docker;
@@ -79,6 +79,9 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         "applied_at": u.applied().then_some(u.applied_at),
         "detected_at": u.detected_at,
         "checkpoints": checkpoints,
+        "verification": verification(&u),
+        "current_version": u.to_version.clone().unwrap_or_else(|| short(&u.to_image)),
+        "restore_version": u.from_version.clone().unwrap_or_else(|| short(&u.from_image)),
         "log_excerpt": u.log_excerpt.as_deref().filter(|l| !l.is_empty()),
         "guards": if matches!(u.status.as_str(), "pending" | "held") { update::guards(&app, &u) } else { Vec::new() },
         "maturing_seconds": update::maturing_seconds(&app, &u),
@@ -105,7 +108,7 @@ fn actions(app: &App, u: &Update, previous: bool, excluded: bool) -> Vec<&'stati
         "held" => vec![if stale { "backup" } else { "apply" }, "release", "snooze", "skip"],
         "snoozed" => vec!["unsnooze", "skip"],
         "skipped" => vec!["unskip"],
-        "watching" | "failed" | "ok" | "untested" if previous => vec!["rollback"],
+        "watching" | "failed" | "ok" | "untested" | "stopped" if previous => vec!["rollback"],
         _ => Vec::new(),
     }
 }
@@ -148,7 +151,19 @@ fn plain(text: &str) -> String {
     out
 }
 
-pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i64, String)>, headers: HeaderMap) -> Reply {
+#[derive(serde::Deserialize, Default)]
+pub(super) struct ActBody {
+    /// Optional rollback reason, journaled in the decisions audit (#8).
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+pub(super) async fn act(
+    State(app): State<Arc<App>>,
+    Path((id, action)): Path<(i64, String)>,
+    headers: HeaderMap,
+    body: Option<Json<ActBody>>,
+) -> Reply {
     if let Some(no) = refused(&headers) {
         return Ok(no);
     }
@@ -165,11 +180,16 @@ pub(super) async fn act(State(app): State<Arc<App>>, Path((id, action)): Path<(i
                 update::not_applied(&app, id, actor, &e)?;
                 return Ok(StatusCode::NO_CONTENT.into_response());
             }
+            let rollback_reason = body
+                .and_then(|Json(b)| b.reason)
+                .map(|r| r.trim().chars().take(500).collect::<String>())
+                .filter(|r| !r.is_empty())
+                .unwrap_or_else(|| "asked by the owner".to_string());
             tokio::spawn(async move {
                 let result = if action == "apply" {
                     update::apply(&app, id, actor).await
                 } else {
-                    update::rollback(&app, id, "asked by the owner", actor).await
+                    update::rollback(&app, id, &rollback_reason, actor).await
                 };
                 if let Err(e) = result {
                     eprintln!("{action} {id}: {e:#}");

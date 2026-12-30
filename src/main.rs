@@ -20,6 +20,7 @@ mod sources;
 mod store;
 mod tasks;
 mod update;
+mod verify;
 mod version;
 mod web;
 

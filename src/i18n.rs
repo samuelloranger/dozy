@@ -79,6 +79,13 @@ strings! {
     reason_pinned: "service pinned until its date", "service épinglé jusqu’à sa date";
     reason_risk_score: "risk score at or above your threshold", "score de risque au seuil ou au-dessus";
     reason_unknown_risk: "risk unknown (no notes to analyze)", "risque inconnu (aucune note à analyser)";
+    reason_restarted: "restarted during verification", "redémarré pendant la vérification";
+    reason_health_starting: "healthcheck still starting", "healthcheck encore en démarrage";
+    reason_probe_not_answering: "the probe did not answer during verification", "la sonde n’a pas répondu pendant la vérification";
+    reason_log_errors: "error spike in the recent logs", "pic d’erreurs dans les logs récents";
+    reason_not_running: "not running at the end of verification", "ne roulait pas à la fin de la vérification";
+    reason_stopped: "stopped during verification", "arrêté pendant la vérification";
+    reason_verified: "verified healthy", "vérifié en santé";
 
     // Notifications (ntfy and Web Push share these).
     notify_update_failed_title: "Dozy: an update failed", "Dozy : une mise à jour a échoué";
@@ -86,6 +93,9 @@ strings! {
     notify_restart_failed: "Restarting it failed: check the service now.", "La remise en route a échoué : vérifie le service maintenant.";
     notify_not_undone_page: "Nothing was undone: \"Back to the previous version\" is on the page.", "Rien n’a été annulé : « Revenir à la version précédente » est sur la page.";
     notify_not_undone_gone: "Nothing was undone, and the previous image is gone.", "Rien n’a été annulé, et l’ancienne image n’est plus là.";
+    notify_rollback_recommended: "Rollback is recommended: open Dozy and roll back in one click from Home or this update's page.", "Retour en arrière recommandé : ouvre Dozy et reviens en un clic depuis l’accueil ou la page de cette mise à jour.";
+    notify_verification_degraded_title: "Dozy: an update looks degraded", "Dozy : une mise à jour semble dégradée";
+    notify_verification_degraded: "{name} {version} : {reason}.", "{name} {version} : {reason}.";
     notify_backup_incomplete_title: "Dozy: incomplete backup", "Dozy : sauvegarde incomplète";
     notify_backup_incomplete: "{name}: its backup is done and the update follows, but the job reported an error elsewhere. The detail is in Dozy's log.", "{name} : sa sauvegarde est faite et la mise à jour suit, mais la tâche a signalé une erreur ailleurs. Le détail est dans le journal de Dozy.";
     notify_deploy_no_change_title: "Dozy: deployment with no effect", "Dozy : déploiement sans effet";
@@ -107,6 +117,8 @@ strings! {
     digest_none: "No updates since yesterday.", "Aucune mise à jour depuis hier.";
     digest_counts: "Updates: {total}. Healthy: {ok}, untested: {untested}, under watch: {watching}, failed: {failed}, waiting: {waiting}.", "Mises à jour : {total}. Saines : {ok}, non testées : {untested}, sous surveillance : {watching}, en échec : {failed}, en attente : {waiting}.";
     digest_rolled_back: ", previous image restored", ", ancienne image remise";
+    digest_rollback_recommended: ", rollback recommended ({reason})", ", retour en arrière recommandé ({reason})";
+    digest_verified: ", verified healthy", ", vérifié en santé";
     digest_waiting_line: "waiting ({reason})", "en attente ({reason})";
     digest_no_notes: "no notes found", "aucune note trouvée";
     digest_more: "… and {n} more.", "… et {n} de plus.";
@@ -238,6 +250,8 @@ strings! {
     err_probe_http: "probe must be an http address", "probe doit être une adresse http";
     err_unknown_risk: "unknown_risk must be ask, stateful or never", "unknown_risk doit être ask, stateful ou never";
     err_risk_threshold: "risk_threshold must be a number from 1 to 100", "risk_threshold doit être un nombre de 1 à 100";
+    err_verification_window: "verification_window must be between 1m and 24h", "verification_window doit être entre 1m et 24h";
+    err_verification_log_errors: "verification_log_errors must be a number from 1 to 1000", "verification_log_errors doit être un nombre de 1 à 1000";
     err_backup_dir_missing: "a service declares `backup` but `backup_dir` is not set", "un service déclare `backup` mais `backup_dir` n’est pas réglé";
     err_checkpoints: "checkpoints must be a non-empty increasing list", "checkpoints doit être une liste croissante non vide";
     err_listen_auth: "a non-loopback listen address requires both auth_header and proxy_secret", "une adresse d’écoute non-loopback exige auth_header et proxy_secret";

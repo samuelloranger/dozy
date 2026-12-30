@@ -26,7 +26,8 @@ pub fn status(app: &App) -> Result<()> {
             let watching = app.store.watching()?;
             println!("{}", fill(s().cli_status, &[("services", app.store.known()?.len().to_string()), ("watching", watching.len().to_string())]));
             for u in app.store.since(now() - 7 * 86400)? {
-                println!("{:>4}  {:<32} {:<28} {}", u.id, u.key, notify::version(&u), u.status);
+                let verdict = u.verify_verdict.as_deref().map_or(String::new(), |v| format!("  verification: {v}"));
+                println!("{:>4}  {:<32} {:<28} {}{}", u.id, u.key, notify::version(&u), u.status, verdict);
             }
     Ok(())
 }

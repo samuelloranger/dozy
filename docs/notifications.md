@@ -17,6 +17,10 @@ Dozy notifies through two channels, in the configured `language`:
   reason; unknown is said as unknown) and are ordered riskiest first. `dozy digest` shows
   it, `dozy digest --send` publishes it now.
 - **Update and deploy results**: failures, incomplete backups, and deploy outcomes.
+- **Verification verdicts**: a degraded post-update verification alerts with the reason
+  and a rollback recommendation; a failed one rides the failure alert with the same
+  recommendation. The click lands on the update, one more click rolls back. Healthy
+  verifications do not alert — they are marked Verified in History.
 - **Self-update notices** when [self-update checking](/self-update) is on: a newer Dozy
   exists — notification only, installing waits for your approval.
 

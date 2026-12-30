@@ -4,6 +4,7 @@
   import Pill from './Pill.svelte';
   import RiskBadge from './RiskBadge.svelte';
   import { t } from './i18n.svelte.js';
+  import { verdictLabel, verdictPillClass } from './verify.js';
 
   let { updates = [] } = $props();
 </script>
@@ -18,6 +19,11 @@
         <td><b><Link href={`/update/${update.id}`}>{update.name}</Link></b></td>
         <td>
           <Pill status={update.status} />
+          {#if update.verification?.verdict === 'healthy'}
+            <span class="pill pos">{t('verify.verified')}</span>
+          {:else if update.verification?.verdict}
+            <span class={verdictPillClass(update.verification.verdict)}>{verdictLabel(update.verification.verdict)}</span>
+          {/if}
           <RiskBadge risk={update.risk} />
           {#if update.status === 'snoozed' && update.defer_until}
             <span class="sub">{when(update.defer_until)}</span>

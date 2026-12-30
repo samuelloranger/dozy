@@ -98,6 +98,11 @@ pub struct Service {
     /// service stateful: no update without a fresh dump, no automatic rollback.
     pub backup: Option<String>,
     pub min_age: Option<String>,
+    /// Explicit per-service opt-in to automatic rollback when post-update
+    /// verification recommends it (#19). Default off; a stateful service
+    /// never rolls back automatically even when this is on.
+    #[serde(default)]
+    pub auto_rollback: bool,
 }
 
 #[cfg(test)]

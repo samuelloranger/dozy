@@ -63,7 +63,7 @@ const check = (label: string, ok: boolean, detail: unknown = "") => {
 const dozy = (...args: string[]) => $`${binary} --config ${toml} ${args}`.text();
 const rows = () => {
   const db = new Database(join(root, "data/dozy.db"), { readonly: true });
-  const all = db.query("select id, key, status, reason, origin, last_error from updates order by id").all() as any[];
+  const all = db.query("select id, key, status, reason, origin, last_error, verify_verdict, verify_reason, verify_recommend_rollback from updates order by id").all() as any[];
   db.close();
   return all;
 };
@@ -131,6 +131,7 @@ data_dir = "${join(root, "data")}"
 listen = "127.0.0.1:${PORT}"
 interval = "2s"
 checkpoints = ["10s", "14s", "20s", "30s"]
+verification_window = "1m"
 digest_at = "00:00"
 default_lane = "auto"
 # the test images have no release notes
@@ -154,6 +155,8 @@ token_sha256 = "${sha(badToken)}"
 project = "dozybad"
 services = ["web"]
 
+[services."dozye2e/broken"]
+auto_rollback = true
 [services."dozye2e/frozen"]
 lane = "never"
 [services."dozye2e/brokendata"]
@@ -192,8 +195,14 @@ lane = "ask"
   await Bun.sleep(45_000);
 
   check("good: applied then healthy", (await running("dozye2e", "good")).image === next.good && latest("dozye2e/good")?.status === "ok", latest("dozye2e/good"));
-  check("broken stateless: previous image back", (await running("dozye2e", "broken")).image === old.broken && latest("dozye2e/broken")?.status === "rolled_back", latest("dozye2e/broken"));
-  check("broken with data: left alone for the owner", (await running("dozye2e", "brokendata")).image === next.brokendata && latest("dozye2e/brokendata")?.status === "failed", latest("dozye2e/brokendata"));
+  check("good: verification verdict is healthy", latest("dozye2e/good")?.verify_verdict === "healthy", latest("dozye2e/good"));
+  check("broken stateless, opted in: previous image back", (await running("dozye2e", "broken")).image === old.broken && latest("dozye2e/broken")?.status === "rolled_back" && latest("dozye2e/broken")?.verify_verdict === "failed", latest("dozye2e/broken"));
+  check("broken with data, no opt-in: left alone, rollback recommended", (await running("dozye2e", "brokendata")).image === next.brokendata && latest("dozye2e/brokendata")?.status === "failed" && latest("dozye2e/brokendata")?.verify_recommend_rollback === 1, latest("dozye2e/brokendata"));
+  const homeCard = (await read("/api/home")).attention.find((item: any) => item.key === "dozye2e/brokendata");
+  check("home card offers rollback directly with the restored version", homeCard?.can_rollback === true && homeCard?.restore_version === "1.0.0" && homeCard?.verification?.recommend_rollback === true, homeCard);
+  check("rollback from home with a reason", (await post(`/api/update/${homeCard.id}/rollback`, await csrf(), { reason: "e2e home rollback" })).status === 204);
+  await Bun.sleep(6000);
+  check("home rollback restored the previous image", (await running("dozye2e", "brokendata")).image === old.brokendata && latest("dozye2e/brokendata")?.status === "rolled_back", latest("dozye2e/brokendata"));
   check("stale backup: not applied", (await running("dozye2e", "stale")).image === old.stale && latest("dozye2e/stale")?.reason === "no fresh backup", latest("dozye2e/stale"));
   check("major version: waits", (await running("dozye2e", "major")).image === old.major && latest("dozye2e/major")?.status === "pending", latest("dozye2e/major"));
   check("never lane: untouched", (await running("dozye2e", "frozen")).image === old.frozen && !latest("dozye2e/frozen"));
@@ -350,7 +359,9 @@ lane = "ask"
   // --- settings ---
   const saving = await csrf();
   check("a bad setting is refused", (await post("/api/settings/updates", saving, { update_at: "25:99", digest_at: "07:00", default_lane: "auto", min_age: "0s", auto_rollback: "yes" })).status === 422);
-  check("a setting is saved", (await post("/api/settings/updates", saving, { update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "3d", auto_rollback: "yes" })).status === 200);
+  check("a bad verification window is refused", (await post("/api/settings/updates", saving, { update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "0s", auto_rollback: "yes", verification_window: "30s" })).status === 422);
+  check("a setting is saved", (await post("/api/settings/updates", saving, { update_at: "", digest_at: "00:00", default_lane: "ask", min_age: "3d", auto_rollback: "yes", verification_window: "5m", verification_log_errors: "5", verification_logs: "yes" })).status === 200);
+  check("verification settings read back", (await read("/api/settings")).updates.verification_window === "5m");
   check("the new setting is in force at once", (await read("/api/settings")).updates.min_age === "3d");
   await Bun.sleep(2000);
   check("without Dozy restarting", server!.exitCode === null);
@@ -367,6 +378,7 @@ lane = "ask"
   check("the backup guard is never listed as overridden", trail.every((d) => !d.guards.includes("no fresh backup")), trail.filter((d) => d.guards.length));
   check("a refused apply and a failed backup are on the record", written("apply_failed", "dozye2e/stale", (d) => d.reason.includes("no recent backup") || d.reason === "no fresh backup") && written("apply_failed", "dozye2e/stale", (d) => d.reason === "backup failed"), trail.filter((d) => d.service === "dozye2e/stale"));
   check("rollbacks and restarts are on the record", written("rollback", "dozye2e/major", (d) => d.actor === "cli") && written("restart", "dozye2e/good"), trail);
+  check("the home rollback reason and the verification verdict are journaled", written("rollback", "dozye2e/brokendata", (d) => d.actor === "human" && d.reason === "e2e home rollback") && written("verification", "dozye2e/brokendata", (d) => d.reason.startsWith("verification failed")), trail.filter((d) => d.service === "dozye2e/brokendata"));
   const changes = trail.filter((d) => d.action === "settings_change").map((d) => d.reason);
   // Notes nobody has: unknown, and the owner's setting decides whether that waits.
   const unnoted = (await read(`/api/update/${latest("dozye2e/major").id}`)).risk_assessment;

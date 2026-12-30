@@ -58,6 +58,13 @@ pub fn reason(code: &str) -> &str {
         "pinned" => s.reason_pinned,
         "risk score" => s.reason_risk_score,
         "unknown risk" => s.reason_unknown_risk,
+        "restarted" => s.reason_restarted,
+        "healthcheck starting" => s.reason_health_starting,
+        "probe not answering" => s.reason_probe_not_answering,
+        "log errors" => s.reason_log_errors,
+        "not running" => s.reason_not_running,
+        "stopped" => s.reason_stopped,
+        "verified" => s.reason_verified,
         other => other,
     }
 }
@@ -141,9 +148,37 @@ pub async fn failure(app: &App, u: &Update) -> Result<()> {
     } else {
         s.notify_not_undone_gone
     };
-    let message =
+    let mut message =
         format!("{} {} : {}. {after}", name(&u.key), version(u), reason(u.reason.as_deref().unwrap_or("failed")));
+    // A failed verification recommends the rollback in the notification
+    // itself; the click lands on the update, one more click executes it.
+    if u.rollback_recommended() && u.status != "rolled_back" {
+        message.push(' ');
+        message.push_str(s.notify_rollback_recommended);
+    }
     send(app, s.notify_update_failed_title, &message, 4, &format!("/update/{}", u.id)).await
+}
+
+/// Verification came back degraded (#19): say why, recommend the rollback,
+/// and link to the update where one click executes it. ntfy and Web Push
+/// share this through `send`, like every other alert.
+pub async fn verification(app: &App, u: &Update) -> Result<()> {
+    let s = s();
+    let mut message = fill(
+        s.notify_verification_degraded,
+        &[
+            ("name", name(&u.key).to_string()),
+            ("version", version(u)),
+            ("reason", reason(u.verify_reason.as_deref().unwrap_or("failed")).to_string()),
+        ],
+    );
+    message.push(' ');
+    if u.status == "rolled_back" {
+        message.push_str(s.notify_previous_restored);
+    } else if u.rollback_recommended() {
+        message.push_str(s.notify_rollback_recommended);
+    }
+    send(app, s.notify_verification_degraded_title, &message, 4, &format!("/update/{}", u.id)).await
 }
 
 /// The backup job reported an error, yet left a recent dump of the service being updated.
@@ -277,7 +312,19 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
             line.push_str(&format!(" : {}", reason(u.reason.as_deref().unwrap_or("failed"))));
             if u.status == "rolled_back" {
                 line.push_str(s.digest_rolled_back);
+            } else if u.rollback_recommended() {
+                line.push_str(&fill(
+                    s.digest_rollback_recommended,
+                    &[("reason", reason(u.verify_reason.as_deref().unwrap_or("failed")).to_string())],
+                ));
             }
+        } else if u.rollback_recommended() {
+            line.push_str(&fill(
+                s.digest_rollback_recommended,
+                &[("reason", reason(u.verify_reason.as_deref().unwrap_or("failed")).to_string())],
+            ));
+        } else if u.verify_verdict.as_deref() == Some("healthy") && u.status == "ok" {
+            line.push_str(s.digest_verified);
         } else if u.status == "pending" {
             line.push_str(&format!(
                 " : {} — {}",
@@ -303,7 +350,7 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
     if brain_on && broken > 0 {
         lines.push(fill(s.digest_no_summary, &[("n", broken.to_string())]));
     }
-    let priority = if failed.is_empty() { 3 } else { 4 };
+    let priority = if failed.is_empty() && !updates.iter().any(|u| u.rollback_recommended()) { 3 } else { 4 };
     (title, lines.join("\n"), priority)
 }
 

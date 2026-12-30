@@ -51,6 +51,17 @@ pub async fn log_tail(container_id: &str, since: i64) -> Result<String> {
     Ok(text.lines().map(|l| l.chars().take(300).collect::<String>()).collect::<Vec<_>>().join("\n"))
 }
 
+/// Recent log lines since a moment, for counting error lines during
+/// post-update verification. Bounded: the tail is a sample, and the
+/// evidence says so by counting only what was read.
+pub async fn log_since(container_id: &str, since: i64, tail: u32) -> Result<String> {
+    let (since, tail) = (since.to_string(), tail.to_string());
+    let out = run(&["logs", "--since", &since, "--tail", &tail, container_id]).await?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok(text.lines().map(|l| l.chars().take(500).collect::<String>()).collect::<Vec<_>>().join("\n"))
+}
+
 /// (container name, memory in bytes, CPU percent). Collected to calibrate thresholds later.
 pub async fn stats() -> Result<Vec<(String, i64, f64)>> {
     let out = stdout(&["stats", "--no-stream", "--format", "{{json .}}"]).await?;

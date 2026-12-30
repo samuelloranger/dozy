@@ -162,7 +162,10 @@ rejected at startup, so typos fail loudly instead of being ignored.
 | `heartbeat_url` | — | Pinged after each successful cycle. |
 | `update_at` | — | Daily time to fetch and apply. Unset = observation-only. |
 | `default_lane` | `ask` | `auto`, `ask`, or `never` for services without their own lane. |
-| `auto_rollback` | `true` | Roll back a stateless service that breaks before the first checkpoint. |
+| `auto_rollback` | `true` | Master switch for automatic rollback. Nothing rolls back unless the service also opted in (below), is stateless, and fails verification in its window. |
+| `verification_window` | `10m` | Post-update verification window (1m–24h). Settings → Updates. |
+| `verification_log_errors` | `10` | Error lines in recent logs that mark an update degraded (1–1000). |
+| `verification_health` / `verification_restarts` / `verification_probe` / `verification_logs` | `true` | Which verification checks run. Off only removes that degraded signal; hard failures always fail. |
 | `min_age` | `0s` | How long a new image must have been seen before auto-apply (try `3d`). |
 | `risk_threshold` | `60` | Notes risk score (1–100) at or above which an auto update waits. Settings → Updates, or `DOZY_RISK_THRESHOLD`. |
 | `unknown_risk` | `stateful` | Unknown risk (no notes) on the auto lane: `ask` always waits, `stateful` waits only for services with data, `never` never holds for this alone. Or `DOZY_UNKNOWN_RISK`. |
@@ -180,6 +183,7 @@ rejected at startup, so typos fail loudly instead of being ignored.
 | `lane` | `auto`, `ask`, or `never` for this service. |
 | `backup` | Dump filename prefix under `backup_dir`; declaring it makes the service stateful. |
 | `min_age` | Per-service maturity delay. |
+| `auto_rollback` | Explicit opt-in (default `false`): roll this service back automatically when verification recommends it. Stateless only; set per service in Settings → Updates. |
 
 ### `[ntfy]`, `[github]`, `[[webhooks]]`
 

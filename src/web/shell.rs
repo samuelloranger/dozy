@@ -56,6 +56,20 @@ pub(super) fn risk_badge(u: &Update) -> Value {
     })
 }
 
+/// The verification verdict as tables and cards read it (#19). Codes stay
+/// codes; the page translates them.
+pub(super) fn verification(u: &Update) -> Value {
+    json!({
+        "verdict": u.verify_verdict,
+        "reason": u.verify_reason,
+        "evidence": u.verify_evidence,
+        "at": u.verify_at,
+        "log_errors": u.verify_log_errors,
+        "window_seconds": u.verify_window_seconds,
+        "recommend_rollback": u.rollback_recommended(),
+    })
+}
+
 pub(super) fn row(u: &Update) -> Value {
     json!({
         "id": u.id,
@@ -67,6 +81,7 @@ pub(super) fn row(u: &Update) -> Value {
         "applied_at": u.applied_at,
         "defer_until": u.defer_until,
         "risk": risk_badge(u),
+        "verification": verification(u),
     })
 }
 

@@ -99,6 +99,13 @@
         self_update_check: json.updates.self_update_check ?? 'no',
         risk_threshold: json.updates.risk_threshold ?? '60',
         unknown_risk: json.updates.unknown_risk ?? 'stateful',
+        verification_window: json.updates.verification_window ?? '10m',
+        verification_log_errors: json.updates.verification_log_errors ?? '10',
+        verification_health: json.updates.verification_health ?? 'yes',
+        verification_restarts: json.updates.verification_restarts ?? 'yes',
+        verification_probe: json.updates.verification_probe ?? 'yes',
+        verification_logs: json.updates.verification_logs ?? 'yes',
+        verification_services: json.updates.verification_services ?? [],
       });
     } else if (name === 'brain') {
       const { backend, base_url, model, timeout = '', max_input_chars = '' } = json.brain;
@@ -132,6 +139,13 @@
     risk_threshold: '60',
     unknown_risk: 'stateful',
     auto_rollback: 'no',
+    verification_window: '10m',
+    verification_log_errors: '10',
+    verification_health: 'yes',
+    verification_restarts: 'yes',
+    verification_probe: 'yes',
+    verification_logs: 'yes',
+    verification_services: [],
     digest_at: '',
     language: 'en',
     self_update_check: 'no',
@@ -305,6 +319,18 @@
         risk_threshold: String(updates.risk_threshold ?? ''),
         unknown_risk: updates.unknown_risk,
         auto_rollback: updates.auto_rollback,
+        verification_window: updates.verification_window,
+        verification_log_errors: updates.verification_log_errors,
+        verification_health: updates.verification_health,
+        verification_restarts: updates.verification_restarts,
+        verification_probe: updates.verification_probe,
+        verification_logs: updates.verification_logs,
+        ...Object.fromEntries(
+          (updates.verification_services ?? []).map((service) => [
+            `auto_rollback_service:${service.key}`,
+            service.auto_rollback,
+          ]),
+        ),
         language: updates.language,
         self_update_check: updates.self_update_check,
       });
@@ -487,6 +513,48 @@
           <Toggle id="auto_rollback" bind:value={updates.auto_rollback} disabled={managed('auto_rollback')} />
           <span class="note">{t('settings.updates.autoRollbackNote')}</span>
         </div>
+        <h3>{t('settings.verification.title')}</h3>
+        <p class="note">{t('settings.verification.note')}</p>
+        <div class="f">
+          <label for="verification_window">{t('settings.verification.window')}</label>
+          <input id="verification_window" name="verification_window" bind:value={updates.verification_window} spellcheck="false" autocomplete="off" />
+          <span class="note">{t('settings.verification.windowNote')}</span>
+        </div>
+        <div class="f">
+          <label for="verification_log_errors">{t('settings.verification.logErrors')}</label>
+          <input id="verification_log_errors" name="verification_log_errors" type="number" min="1" max="1000" step="1" inputmode="numeric" bind:value={updates.verification_log_errors} />
+          <span class="note">{t('settings.verification.logErrorsNote')}</span>
+        </div>
+        <div class="f">
+          <label for="verification_health">{t('settings.verification.checkHealth')}</label>
+          <Toggle id="verification_health" bind:value={updates.verification_health} />
+        </div>
+        <div class="f">
+          <label for="verification_restarts">{t('settings.verification.checkRestarts')}</label>
+          <Toggle id="verification_restarts" bind:value={updates.verification_restarts} />
+        </div>
+        <div class="f">
+          <label for="verification_probe">{t('settings.verification.checkProbe')}</label>
+          <Toggle id="verification_probe" bind:value={updates.verification_probe} />
+        </div>
+        <div class="f">
+          <label for="verification_logs">{t('settings.verification.checkLogs')}</label>
+          <Toggle id="verification_logs" bind:value={updates.verification_logs} />
+          <span class="note">{t('settings.verification.checksNote')}</span>
+        </div>
+        <h3>{t('settings.verification.services')}</h3>
+        <p class="note">{t('settings.verification.servicesNote')}</p>
+        {#if !updates.verification_services?.length}
+          <p class="note">{t('settings.verification.servicesEmpty')}</p>
+        {:else}
+          {#each updates.verification_services as service, index (service.key)}
+            <div class="f">
+              <label for={`verification_service_${index}`}>{service.name}</label>
+              {#if service.stateful}<span class="pill warn">{t('settings.verification.stateful')}</span>{/if}
+              <Toggle id={`verification_service_${index}`} bind:value={service.auto_rollback} disabled={service.stateful} />
+            </div>
+          {/each}
+        {/if}
         <div class="f">
           <label for="digest_at">{t('settings.updates.digestAt')}</label>
           {#if managed('digest_at')}<span class="pill warn">{t('settings.managed')}</span>{/if}

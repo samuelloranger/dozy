@@ -44,6 +44,10 @@ pub(super) fn table(pairs: Vec<(&str, toml::Value)>) -> toml::Table {
     pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
+fn table_owned(pairs: Vec<(String, toml::Value)>) -> toml::Table {
+    pairs.into_iter().collect()
+}
+
 fn stored_overlay(app: &App, key: &str) -> anyhow::Result<toml::Table> {
     match app.store.setting(key)? {
         Some(text) => Ok(config::parse_overlay(&text)?),
@@ -149,6 +153,15 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
         Backend::Openai => "openai",
         Backend::Opencode => "opencode",
     };
+    let verification_services = app.store.known()?.iter().map(|known| {
+        let service = app.config().services.get(&known.key);
+        json!({
+            "key": known.key,
+            "name": crate::notify::name(&known.key),
+            "auto_rollback": if service.is_some_and(|s| s.auto_rollback) { "yes" } else { "no" },
+            "stateful": service.is_some_and(|s| s.backup.is_some()),
+        })
+    }).collect::<Vec<_>>();
     let data = json!({
         "updates": {
             "update_at": app.config().update_at.as_deref().unwrap_or(""),
@@ -161,6 +174,13 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
             "risk_threshold": app.config().risk_threshold.to_string(),
             "unknown_risk": app.config().unknown_risk.as_str(),
             "auto_rollback": if app.config().auto_rollback { "yes" } else { "no" },
+            "verification_window": app.config().verification_window,
+            "verification_log_errors": app.config().verification_log_errors.to_string(),
+            "verification_health": if app.config().verification_health { "yes" } else { "no" },
+            "verification_restarts": if app.config().verification_restarts { "yes" } else { "no" },
+            "verification_probe": if app.config().verification_probe { "yes" } else { "no" },
+            "verification_logs": if app.config().verification_logs { "yes" } else { "no" },
+            "verification_services": verification_services,
             "digest_at": app.config().digest_at,
             "language": app.config().language,
             "self_update_check": if app.config().self_update_check { "yes" } else { "no" },
@@ -234,14 +254,63 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
     if !unknown_risk.is_empty() && !["ask", "stateful", "never"].contains(&unknown_risk) {
         return invalid(s().err_unknown_risk);
     }
+    // Verification settings (#19) live here, not in .env. Absent fields
+    // (an older page) leave the stored values alone.
+    let window = field(&form, "verification_window");
+    if !window.is_empty() {
+        match config::duration(window) {
+            Ok(d) if (60..=86400).contains(&d.as_secs()) => {}
+            _ => return invalid(s().err_verification_window),
+        }
+    }
+    let log_errors = field(&form, "verification_log_errors");
+    let log_errors = if log_errors.is_empty() {
+        None
+    } else {
+        match log_errors.parse::<i64>() {
+            Ok(value) if (1..=1000).contains(&value) => Some(value),
+            _ => return invalid(s().err_verification_log_errors),
+        }
+    };
     let mut pairs = vec![
         ("update_at", toml::Value::from(field(&form, "update_at"))),
         ("digest_at", toml::Value::from(field(&form, "digest_at"))),
         ("default_lane", toml::Value::from(field(&form, "default_lane"))),
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("risk_threshold", toml::Value::from(threshold)),
-        ("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")),
     ];
+    if form.contains_key("auto_rollback") {
+        pairs.push(("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")));
+    }
+    if !window.is_empty() {
+        pairs.push(("verification_window", toml::Value::from(window)));
+    }
+    if let Some(value) = log_errors {
+        pairs.push(("verification_log_errors", toml::Value::from(value)));
+    }
+    for key in ["verification_health", "verification_restarts", "verification_probe", "verification_logs"] {
+        if form.contains_key(key) {
+            pairs.push((key, toml::Value::from(field(&form, key) == "yes")));
+        }
+    }
+    // Per-service auto-rollback opt-ins, default off: one field per known
+    // service, `auto_rollback_service:<project/service>` = yes/no. Unknown
+    // keys (a service removed since the page loaded) are ignored.
+    let known: Vec<String> = app.store.known().map(|all| all.into_iter().map(|k| k.key).collect()).unwrap_or_default();
+    let mut service_pairs: Vec<(String, toml::Value)> = Vec::new();
+    for (key, value) in &form {
+        if let Some(service_key) = key.strip_prefix("auto_rollback_service:")
+            && known.iter().any(|k| k == service_key)
+        {
+            service_pairs.push((
+                service_key.to_string(),
+                toml::Value::Table(table(vec![("auto_rollback", toml::Value::from(value.trim() == "yes"))])),
+            ));
+        }
+    }
+    if !service_pairs.is_empty() {
+        pairs.push(("services", toml::Value::Table(table_owned(service_pairs))));
+    }
     if !unknown_risk.is_empty() {
         pairs.push(("unknown_risk", toml::Value::from(unknown_risk)));
     }

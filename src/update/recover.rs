@@ -48,6 +48,15 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
         None => Err(anyhow!("{}", s().err_nothing_recorded)),
     };
     app.store.set_status(u.id, "failed", Some("interrupted"), now())?;
+    if let Some(mut failed) = app.store.update(u.id)? {
+        failed.verify_verdict = Some("failed".into());
+        failed.verify_reason = Some("interrupted".into());
+        failed.verify_evidence = vec!["state:interrupted".into()];
+        failed.verify_at = Some(now());
+        failed.verify_window_seconds = Some(app.config().verification_window_seconds());
+        failed.verify_recommend_rollback = false;
+        let _ = app.store.save_verification(&failed);
+    }
     journal(app, NewDecision::new(action::APPLY_FAILED, Actor::system()).update(u.id, &u.key).reason("interrupted"));
     if let Err(e) = &restored {
         app.store.set_error(u.id, &format!("{e:#}"))?;

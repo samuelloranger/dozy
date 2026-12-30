@@ -4,7 +4,7 @@ mod change;
 mod journal;
 
 pub use change::{Project, hold, pull, release, rename, tag};
-pub use journal::{Event, events, log_tail, logs, stats};
+pub use journal::{Event, events, log_since, log_tail, logs, stats};
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
