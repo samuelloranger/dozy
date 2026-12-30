@@ -162,9 +162,8 @@ async fn verify_now(
 
     // Automatic rollback: master switch AND this service's explicit opt-in
     // (default off), stateless only, never-lane/ignored excluded, only what
-    // Dozy applied itself, only on a proven signal, only inside the window
-    // (plus one observation grace for the tick that lands on its edge).
-    let grace = crate::config::duration(&config.interval).map_or(120, |d| d.as_secs() as i64 * 2 + 60);
+    // Dozy applied itself, only on a proven signal, only inside the window.
+    let interval = crate::config::duration(&config.interval).map_or(30, |d| d.as_secs() as i64);
     let excluded = c.is_some_and(|c| c.opted_out)
         || config.services.get(&u.key).is_some_and(|s| s.ignore)
         || config.services.get(&u.key).and_then(|s| s.lane).unwrap_or(config.default_lane) == Lane::Never;
@@ -176,7 +175,7 @@ async fn verify_now(
         applied_by_dozy: u.origin == "dozy",
         verdict_allows: assessment.allows_auto_rollback,
         seconds_since_apply: now - u.applied_at,
-        window_seconds: config.verification_window_seconds() + grace,
+        window_seconds: verify::auto_rollback_deadline(config.verification_window_seconds(), interval, &assessment.reason),
     });
     if eligible {
         // The rollback path only accepts a decided update; a degraded one is

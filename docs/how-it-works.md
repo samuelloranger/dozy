@@ -130,11 +130,12 @@ from the home card or the update page.
 
 **Automatic rollback is opt-in per service** (Settings → Updates, off by default for
 every service), under the global `auto_rollback` master switch. Only a hard failure, a
-restart or a stopped container triggers it: a log-error spike, a slow healthcheck or a
-missed probe only recommend. Even opted in, it only covers a stateless service, never
-the `never` lane or an ignored service, only an update Dozy applied itself, and only
-inside the verification window. Stateful services never roll back automatically. Auth,
-the fresh-backup hard stop and the never lane are untouched by verification.
+restart or a container that stopped by itself triggers it: a log-error spike, a slow
+healthcheck or a missed probe only recommend, and a stop or pause you asked for never
+triggers it. Even opted in, it only covers a stateless service, never the `never` lane
+or an ignored service, only an update Dozy applied itself, and only inside the
+verification window. Stateful services never roll back automatically. Auth, the
+fresh-backup hard stop and the never lane are untouched by verification.
 
 ## Verdict and rollback
 

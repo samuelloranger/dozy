@@ -68,7 +68,7 @@ pub struct Assessment {
     /// A requested stop does not.
     pub recommend_rollback: bool,
     /// The signal is strong enough to act on without the owner: a hard failure,
-    /// a restart, or a container that is not running. The rest only recommends.
+    /// a restart, or a container that stopped by itself. The rest only recommends.
     pub allows_auto_rollback: bool,
 }
 
@@ -153,6 +153,14 @@ pub fn assess(f: &Facts, checks: &Checks) -> Assessment {
         return Assessment { allows_auto_rollback: proven, ..done(Verdict::Degraded, reason, true) };
     }
     done(Verdict::Healthy, "verified", false)
+}
+
+/// Seconds after the apply during which verification may still act on its own:
+/// the window plus the cycle that lands on its edge. A probe is only counted
+/// from the window on, so its streak of failures needs that many cycles more.
+pub fn auto_rollback_deadline(window: i64, interval: i64, reason: &str) -> i64 {
+    let cycles = if reason == "probe failing" { policy::PROBE_FAILURES + 1 } else { 2 };
+    window + interval * cycles + 60
 }
 
 /// Whether verification may roll back on its own. Every condition must hold:
@@ -327,6 +335,16 @@ mod tests {
         let a = assess(&stopped, &Checks::default());
         assert_eq!(a.verdict, Verdict::Degraded);
         assert!(!a.recommend_rollback);
+    }
+
+    #[test]
+    fn a_probe_that_never_answers_can_still_be_acted_on() {
+        // Slow cycles: judged late in the window's last cycle, failing for good two cycles on.
+        let (window, interval) = (600, 300);
+        let third_failure = window + (interval - 1) + 2 * interval;
+        assert!(third_failure <= auto_rollback_deadline(window, interval, "probe failing"));
+        // Every other reason stays close to the window.
+        assert_eq!(auto_rollback_deadline(window, interval, "restart loop"), window + 2 * interval + 60);
     }
 
     #[test]
