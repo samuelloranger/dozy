@@ -24,7 +24,7 @@ pub use defer::{
     snooze, unpin, unskip, unsnooze,
 };
 pub use deploy::deploy;
-pub use manual::{restart, rollback, rollback_locked, set_held};
+pub use manual::{can_roll_back, restart, rollback, rollback_locked, set_held};
 pub use recover::recover;
 pub use rules::{backup_fresh, guards, lane, maturing_seconds, stateful};
 
@@ -71,7 +71,7 @@ async fn project_containers(project: &str) -> Result<BTreeMap<String, Container>
     Ok(by_key(docker::project_containers(project).await?))
 }
 
-async fn containers(app: &App) -> Result<BTreeMap<String, Container>> {
+pub async fn containers(app: &App) -> Result<BTreeMap<String, Container>> {
     Ok(by_key(docker::containers(&app.config().stacks_dir).await?))
 }
 

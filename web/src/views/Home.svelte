@@ -12,12 +12,17 @@
   import Link from '../lib/Link.svelte';
   import Pill from '../lib/Pill.svelte';
   import RiskBadge from '../lib/RiskBadge.svelte';
+  import ConfirmDialog from '../lib/ConfirmDialog.svelte';
+  import { verdictLabel, verdictPillClass, verifyReasonLabel } from '../lib/verify.js';
 
   let data = $state(null);
   let error = $state('');
   let loading = $state(true);
   let requestingCheck = $state(false);
   let holding = $state(null);
+  let rollingBack = $state(null);
+  let rollbackDialog = $state(null);
+  let rollbackReason = $state('');
   let requestId = 0;
 
   async function load() {
@@ -73,6 +78,30 @@
     }
   }
 
+  // Rollback straight from the failed/degraded card (#8): confirm the
+  // service and the restored version, capture an optional reason for the
+  // decisions audit, then reuse the same rollback endpoint as the detail.
+  function askRollback(item) {
+    rollbackReason = '';
+    rollbackDialog = item;
+  }
+
+  async function confirmRollback() {
+    const item = rollbackDialog;
+    rollbackDialog = null;
+    if (!item) return;
+    rollingBack = item.id;
+    try {
+      await apiPost(`/api/update/${item.id}/rollback`, { reason: rollbackReason.trim() || undefined });
+      toast(t('update.toast_rollback'));
+      triggerRefresh(0);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      rollingBack = null;
+    }
+  }
+
   const checking = $derived(Boolean(data?.checking || requestingCheck));
   const attentionCount = $derived((data?.attention?.length ?? 0) + (data?.failed_deploys ?? 0));
   const blindLabel = (item) => {
@@ -118,9 +147,19 @@
         <article class="need">
           <div>
             <Pill status={item.status} />
+            {#if item.verification?.verdict}
+              <span class={verdictPillClass(item.verification.verdict)}>{verdictLabel(item.verification.verdict)}</span>
+            {/if}
             <RiskBadge risk={item.risk} />
             <h3>{item.name} {item.version}</h3>
             <p>{item.reason}</p>
+            {#if item.verification?.recommend_rollback}
+              <p class="alert" role="alert">
+                {t('home.rollback_recommended', { reason: verifyReasonLabel(item.verification.reason) })}
+              </p>
+            {:else if item.status === 'failed' && item.can_rollback}
+              <p>{t('home.rollback_failed_card')}</p>
+            {/if}
           </div>
           <div class="btns">
             <Link href={`/update/${item.id}`} class="btn">
@@ -134,6 +173,16 @@
                 onclick={() => snoozeWeek(item.id)}
               >
                 {#if holding === item.id}{t('home.snoozing')}{:else}{t('home.snooze_week')}{/if}
+              </button>
+            {/if}
+            {#if item.can_rollback}
+              <button
+                class="btn primary"
+                type="button"
+                disabled={rollingBack === item.id}
+                onclick={() => askRollback(item)}
+              >
+                {#if rollingBack === item.id}{t('update.rollback_running')}{:else}{t('home.rollback')}{/if}
               </button>
             {/if}
           </div>
@@ -281,5 +330,23 @@
       {@render kpisBlock()}
       {@render nightBlind()}
     </div>
+  {/if}
+  {#if rollbackDialog}
+    <ConfirmDialog
+      title={t('update.dialog_rollback_title', { name: rollbackDialog.name })}
+      text={t('update.dialog_rollback_versions', {
+        name: rollbackDialog.name,
+        current: rollbackDialog.current_version,
+        restore: rollbackDialog.restore_version,
+      })}
+      confirmLabel={t('update.dialog_rollback_confirm')}
+      onconfirm={confirmRollback}
+      oncancel={() => (rollbackDialog = null)}
+    >
+      <label class="f">
+        <span>{t('update.rollback_reason_label')}</span>
+        <input type="text" bind:value={rollbackReason} maxlength="500" placeholder={t('update.rollback_reason_placeholder')} />
+      </label>
+    </ConfirmDialog>
   {/if}
 {/if}

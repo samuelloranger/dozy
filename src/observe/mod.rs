@@ -49,8 +49,15 @@ pub async fn tick(app: &App, now: i64) -> Result<()> {
     // Long enough for a recreation or a `down` and `up`; an empty listing proves nothing.
     if !current.is_empty() {
         for key in app.store.forget_unseen(now - FORGET_AFTER)? {
-            for u in app.store.watching()?.into_iter().filter(|u| u.key == key) {
+            for mut u in app.store.watching()?.into_iter().filter(|u| u.key == key) {
                 app.store.set_status(u.id, "stopped", Some("removed"), now)?;
+                u.verify_verdict = Some("degraded".into());
+                u.verify_reason = Some("stopped".into());
+                u.verify_evidence = vec!["state:gone".into()];
+                u.verify_at = Some(now);
+                u.verify_window_seconds = Some(app.config().verification_window_seconds());
+                u.verify_recommend_rollback = false;
+                let _ = app.store.save_verification(&u);
             }
             update::release_hold(&key).await;
         }

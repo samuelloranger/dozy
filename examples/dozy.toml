@@ -15,6 +15,9 @@ language = "en"
 # self_update_check = true
 # Notes risk score (1-100) at or above which an auto update waits; also in Settings.
 # risk_threshold = 60
+# Post-update verification window and log-error spike threshold (Settings page).
+# verification_window = "10m"
+# verification_log_errors = 10
 # Unknown risk (no notes): "ask", "stateful" (default, services with data), or "never".
 # unknown_risk = "stateful"
 # heartbeat_url = "https://monitor.example.net/api/push/…"
@@ -38,6 +41,7 @@ language = "en"
 # probe = "http://127.0.0.1:8080/health"
 # notes = "github:owner/repo"
 # ignore = false
+# auto_rollback = false  # opt-in: roll back automatically when verification recommends it (stateless only)
 
 # [services."project/database-app"]
 # backup = "postgres/app_"     # prefix of its dumps under backup_dir

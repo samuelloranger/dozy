@@ -83,7 +83,10 @@ impl Store {
     pub fn start_watch(&self, id: i64, now: i64) -> Result<()> {
         self.db().execute(
             "UPDATE updates SET status='watching', reason=NULL, decided_at=NULL, applied_at=?2, detected_at=?2,
-               next_checkpoint=0, stop_requested=0, probe_failures=0, probe_successes=0 WHERE id=?1",
+               next_checkpoint=0, stop_requested=0, probe_failures=0, probe_successes=0,
+               verify_verdict=NULL, verify_reason=NULL, verify_evidence=NULL, verify_at=NULL,
+               verify_log_errors=NULL, verify_window_seconds=NULL, verify_recommend_rollback=0
+             WHERE id=?1",
             params![id, now],
         )?;
         self.changed();
@@ -193,10 +196,30 @@ impl Store {
     pub fn save_watch(&self, u: &Update) -> Result<()> {
         self.db().execute(
             "UPDATE updates SET status=?2, reason=?3, stop_requested=?4, probe_failures=?5, probe_successes=?6,
-               next_checkpoint=?7, decided_at=?8, log_excerpt=?9 WHERE id=?1 AND status='watching'",
+               next_checkpoint=?7, decided_at=?8, log_excerpt=?9, verify_verdict=?10, verify_reason=?11,
+               verify_evidence=?12, verify_at=?13, verify_log_errors=?14, verify_window_seconds=?15,
+               verify_recommend_rollback=?16
+             WHERE id=?1 AND status='watching'",
             params![
                 u.id, u.status, u.reason, u.stop_requested, u.probe_failures, u.probe_successes, u.next_checkpoint,
-                u.decided_at, u.log_excerpt
+                u.decided_at, u.log_excerpt, u.verify_verdict, u.verify_reason,
+                serde_json::to_string(&u.verify_evidence)?, u.verify_at, u.verify_log_errors,
+                u.verify_window_seconds, u.verify_recommend_rollback
+            ],
+        )?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Persists only the verification verdict (#19), whatever the status:
+    /// a failed apply and a rolled-back update keep their verdict in History.
+    pub fn save_verification(&self, u: &Update) -> Result<()> {
+        self.db().execute(
+            "UPDATE updates SET verify_verdict=?2, verify_reason=?3, verify_evidence=?4, verify_at=?5,
+               verify_log_errors=?6, verify_window_seconds=?7, verify_recommend_rollback=?8, log_excerpt=?9 WHERE id=?1",
+            params![
+                u.id, u.verify_verdict, u.verify_reason, serde_json::to_string(&u.verify_evidence)?,
+                u.verify_at, u.verify_log_errors, u.verify_window_seconds, u.verify_recommend_rollback, u.log_excerpt
             ],
         )?;
         self.changed();
@@ -298,6 +321,67 @@ mod tests {
         assert!(store.to_enrich(5).unwrap().is_empty());
         store.set_status(id, "pending", Some("major version"), 2).unwrap();
         assert_eq!(store.to_enrich(5).unwrap().len(), 1);
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+
+    #[test]
+    fn a_verification_verdict_round_trips_with_its_evidence() {
+        let path = std::env::temp_dir().join(format!("dozy-verify-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Store::open(&path).unwrap();
+        let mut u = Update { key: "p/s".into(), ..Default::default() };
+        u.id = store.add_pending(&u, 1).unwrap();
+        store.start_watch(u.id, 100).unwrap();
+        u.status = "watching".into();
+        u.verify_verdict = Some("degraded".into());
+        u.verify_reason = Some("log errors".into());
+        u.verify_evidence = vec!["state:running".into(), "logs:errors:12".into()];
+        u.verify_at = Some(700);
+        u.verify_log_errors = Some(12);
+        u.verify_window_seconds = Some(600);
+        u.verify_recommend_rollback = true;
+        store.save_watch(&u).unwrap();
+        let saved = store.update(u.id).unwrap().unwrap();
+        assert_eq!(saved.verify_verdict.as_deref(), Some("degraded"));
+        assert_eq!(saved.verify_evidence, ["state:running", "logs:errors:12"]);
+        assert_eq!(saved.verify_log_errors, Some(12));
+        assert!(saved.rollback_recommended());
+        // The verdict alone also keeps the log lines behind it: a rollback saves nothing else.
+        u.log_excerpt = Some("ERROR: boom".into());
+        store.save_verification(&u).unwrap();
+        assert_eq!(store.update(u.id).unwrap().unwrap().log_excerpt.as_deref(), Some("ERROR: boom"));
+        // A fresh watch clears the old verdict.
+        store.start_watch(u.id, 2000).unwrap();
+        assert!(store.update(u.id).unwrap().unwrap().verify_verdict.is_none());
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+
+    #[test]
+    fn upgrading_does_not_judge_updates_that_were_already_old() {
+        let path = std::env::temp_dir().join(format!("dozy-upgrade-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Store::open(&path).unwrap();
+        let id = store.add_pending(&Update { key: "p/s".into(), ..Default::default() }, 1).unwrap();
+        store.start_watch(id, 100).unwrap();
+        // The database as the previous release left it.
+        for column in ["verify_verdict", "verify_reason", "verify_evidence", "verify_at", "verify_log_errors",
+            "verify_window_seconds", "verify_recommend_rollback"] {
+            store.db().execute(&format!("ALTER TABLE updates DROP COLUMN {column}"), []).unwrap();
+        }
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert!(!store.update(id).unwrap().unwrap().verification_due());
+        // A later apply of the same update is judged, and reopening changes nothing.
+        store.start_watch(id, 100).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert!(store.update(id).unwrap().unwrap().verification_due());
         drop(store);
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));

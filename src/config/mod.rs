@@ -57,8 +57,25 @@ pub struct Config {
     /// Lane of services without their own setting.
     #[serde(default)]
     pub default_lane: Lane,
+    /// Master switch for automatic rollback. On its own it rolls nothing
+    /// back: a service must also opt in (`services.<key>.auto_rollback`,
+    /// default off), be stateless, and fail verification in its window.
     #[serde(default = "default_true")]
     pub auto_rollback: bool,
+    /// Post-update verification window (#19), in Settings, not .env.
+    #[serde(default = "default_verification_window")]
+    pub verification_window: String,
+    /// Error lines in recent logs at or above this count degrade the verdict.
+    #[serde(default = "default_verification_log_errors")]
+    pub verification_log_errors: i64,
+    #[serde(default = "default_true")]
+    pub verification_health: bool,
+    #[serde(default = "default_true")]
+    pub verification_restarts: bool,
+    #[serde(default = "default_true")]
+    pub verification_probe: bool,
+    #[serde(default = "default_true")]
+    pub verification_logs: bool,
     /// How long a new image must have been seen before Dozy applies it by itself.
     #[serde(default = "default_min_age")]
     pub min_age: String,
@@ -86,6 +103,8 @@ pub struct Config {
 }
 
 fn default_true() -> bool { true }
+fn default_verification_window() -> String { "10m".into() }
+fn default_verification_log_errors() -> i64 { 10 }
 fn default_min_age() -> String { "0s".into() }
 fn default_risk_threshold() -> i64 { 60 }
 fn default_backup_age() -> String { "24h".into() }
@@ -256,6 +275,13 @@ impl Config {
         if !(1..=100).contains(&config.risk_threshold) {
             bail!("{}", s().err_risk_threshold);
         }
+        let window = duration(&config.verification_window)?.as_secs();
+        if !(60..=86400).contains(&window) {
+            bail!("{}", s().err_verification_window);
+        }
+        if !(1..=1000).contains(&config.verification_log_errors) {
+            bail!("{}", s().err_verification_log_errors);
+        }
         duration(&config.min_age)?;
         for service in config.services.values() {
             if let Some(age) = &service.min_age {
@@ -283,6 +309,20 @@ impl Config {
         }
         config.digest_at = clock(&config.digest_at).context("digest_at must be HH:MM")?;
         Ok(config)
+    }
+
+    /// The verification window in seconds (validated at load).
+    pub fn verification_window_seconds(&self) -> i64 {
+        duration(&self.verification_window).map_or(600, |d| d.as_secs() as i64)
+    }
+
+    pub fn verification_checks(&self) -> crate::verify::Checks {
+        crate::verify::Checks {
+            health: self.verification_health,
+            restarts: self.verification_restarts,
+            probe: self.verification_probe,
+            logs: self.verification_logs,
+        }
     }
 
     pub fn checkpoint_seconds(&self) -> Result<Vec<i64>> {

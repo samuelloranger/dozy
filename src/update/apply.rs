@@ -120,6 +120,17 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<
         }
         remember(app, &project.name, &services).await?;
         app.store.set_status(id, "failed", Some("apply failed"), now())?;
+        // The new image never took: verification failed, previous image
+        // already restored above, so no rollback is recommended.
+        if let Some(mut failed) = app.store.update(id)? {
+            failed.verify_verdict = Some("failed".into());
+            failed.verify_reason = Some("apply failed".into());
+            failed.verify_evidence = vec!["state:apply-failed".into()];
+            failed.verify_at = Some(now());
+            failed.verify_window_seconds = Some(app.config().verification_window_seconds());
+            failed.verify_recommend_rollback = false;
+            let _ = app.store.save_verification(&failed);
+        }
         if let Some(u) = app.store.update(id)?
             && let Err(e) = notify::failure(app, &u).await
         {

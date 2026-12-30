@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS updates (
   probe_successes INTEGER NOT NULL DEFAULT 0, next_checkpoint INTEGER NOT NULL DEFAULT 0,
   decided_at INTEGER, log_excerpt TEXT,
   notes_url TEXT, notes_kind TEXT, summary TEXT, risk TEXT, breaking TEXT, brain_error TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0, enriched INTEGER NOT NULL DEFAULT 0);
+  attempts INTEGER NOT NULL DEFAULT 0, enriched INTEGER NOT NULL DEFAULT 0,
+  verify_verdict TEXT, verify_reason TEXT, verify_evidence TEXT, verify_at INTEGER,
+  verify_log_errors INTEGER, verify_window_seconds INTEGER,
+  verify_recommend_rollback INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS checkpoints (
   update_id INTEGER NOT NULL, position INTEGER NOT NULL, at INTEGER NOT NULL, result TEXT NOT NULL,
   restarts INTEGER, health TEXT, PRIMARY KEY (update_id, position));
@@ -76,8 +79,21 @@ impl Store {
         db.pragma_update(None, "journal_mode", "wal")?;
         db.execute_batch(SCHEMA)?;
         // Columns added after the first release; "duplicate column" means they are already there.
-        for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT", "to_ref TEXT", "defer_until INTEGER", "risk_score INTEGER", "risk_level TEXT", "risk_reasons TEXT", "risk_findings TEXT"] {
+        // Succeeds only once, on the upgrade that brings verification.
+        let verification_is_new = db.execute("ALTER TABLE updates ADD COLUMN verify_at INTEGER", []).is_ok();
+        for column in ["origin TEXT NOT NULL DEFAULT 'observed'", "target_digest TEXT", "project TEXT", "last_error TEXT", "to_ref TEXT", "defer_until INTEGER", "risk_score INTEGER", "risk_level TEXT", "risk_reasons TEXT", "risk_findings TEXT",
+            "verify_verdict TEXT", "verify_reason TEXT", "verify_evidence TEXT",
+            "verify_log_errors INTEGER", "verify_window_seconds INTEGER",
+            "verify_recommend_rollback INTEGER NOT NULL DEFAULT 0"] {
             let _ = db.execute(&format!("ALTER TABLE updates ADD COLUMN {column}"), []);
+        }
+        // Updates already past the default window would all be judged at once,
+        // against hours of logs.
+        if verification_is_new {
+            db.execute(
+                "UPDATE updates SET verify_at=0 WHERE status='watching' AND applied_at < CAST(strftime('%s','now') AS INTEGER) - 600",
+                [],
+            )?;
         }
         // Updates that were already waiting when the rules arrived get read once.
         db.execute(

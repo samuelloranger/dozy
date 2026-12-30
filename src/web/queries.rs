@@ -36,6 +36,10 @@ pub(super) fn needs_attention(updates: &[Update], at: i64) -> Vec<&Update> {
             (u.status == "pending" && !u.scheduled())
                 || (matches!(u.status.as_str(), "failed" | "rolled_back")
                     && at - u.decided_at.unwrap_or(u.applied_at) < 3 * 86400)
+                // A degraded/failed verification recommends a rollback on
+                // Home until it happens or a newer update replaces it (#8/#19).
+                || (u.rollback_recommended()
+                    && at - u.verify_at.unwrap_or(u.applied_at) < 3 * 86400)
         })
         .collect();
     failed.sort_by_key(|u| -u.id);

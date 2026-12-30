@@ -49,10 +49,24 @@ no successful probe over the whole watch window. Add a Docker healthcheck or a p
 
 ## How do I roll back?
 
-From the update's page, or `dozy rollback <id>`. The previous image is preserved; for a tag
-bump the previous tag is restored. Automatic rollback only covers stateless services that
-break before the first checkpoint — stateful services are yours to roll back deliberately,
-with your backup.
+From the failed or degraded card on the home page, from the update's page, or
+`dozy rollback <id>`. The confirmation names the service and the version restored, and
+the optional reason is journaled. The previous image is preserved; for a tag bump the
+previous tag is restored.
+
+## What is post-update verification?
+
+For `verification_window` (10 minutes by default, Settings → Updates) after an apply,
+Dozy checks container health, restart count, the HTTP probe when configured, and error
+lines in the recent logs, then records **healthy**, **degraded** or **failed** with the
+evidence on the update page. Degraded or failed recommends a rollback on Home and in
+the notification. It is deterministic and works with no AI; the summarizer cannot hide
+a failed verification.
+
+A log-error spike, a slow-starting healthcheck or a missed probe only recommends.
+Automatic rollback needs the service's explicit opt-in in Settings → Updates (off by
+default), the global master switch, a stateless service, and a recommendation inside the
+window. Stateful services are always yours to roll back deliberately, with your backup.
 
 ## Does Dozy need AI?
 

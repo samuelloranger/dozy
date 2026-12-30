@@ -243,10 +243,8 @@ pub fn major_bump(from: Option<&str>, to: Option<&str>) -> bool {
     }
 }
 
-/// Going back is automatic only when it cannot lose data: a stateless service that broke right away.
-pub fn may_roll_back(enabled: bool, stateful: bool, seconds_since_apply: i64, first_checkpoint: i64) -> bool {
-    enabled && !stateful && seconds_since_apply <= first_checkpoint
-}
+// Automatic rollback eligibility lives in `verify::may_auto_roll_back`:
+// master switch AND explicit per-service opt-in, stateless only.
 
 #[cfg(test)]
 mod tests {
@@ -317,14 +315,6 @@ mod tests {
         assert!(!major_bump(Some("2026.12.1"), Some("2027.1.0")));
         assert!(!major_bump(Some("main"), Some("main")));
         assert!(!major_bump(None, Some("2.0")));
-    }
-
-    #[test]
-    fn data_is_never_rolled_back_alone() {
-        assert!(may_roll_back(true, false, 60, 600));
-        assert!(!may_roll_back(true, true, 60, 600));
-        assert!(!may_roll_back(true, false, 601, 600));
-        assert!(!may_roll_back(false, false, 60, 600));
     }
 
     #[test]

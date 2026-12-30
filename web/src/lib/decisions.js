@@ -3,6 +3,7 @@
 // future action still reads sensibly before its translation lands.
 import { t } from './i18n.svelte.js';
 import { parseDeferReason } from './defer-reason.js';
+import { verdictLabel, verifyReasonLabel } from './verify.js';
 
 const ACTIONS = [
   'apply',
@@ -25,6 +26,7 @@ const ACTIONS = [
   'unsnooze',
   'pin',
   'unpin',
+  'verification',
 ];
 
 const ACTORS = ['human', 'auto', 'brain', 'system', 'cli', 'webhook'];
@@ -77,6 +79,10 @@ export function actorLabel(decision) {
 export function reasonLabel(reason) {
   if (!reason) return '';
   // Codes that carry a parameter.
+  if (reason.startsWith('verification ')) {
+    const [verdict, ...rest] = reason.slice('verification '.length).split(': ');
+    return t('decisions.reason.verification', { verdict: verdictLabel(verdict), reason: verifyReasonLabel(rest.join(': ')) });
+  }
   if (reason.startsWith('tag ')) return t('decisions.reason.tag', { tag: reason.slice(4) });
   if (reason.startsWith('failed: ')) return t('decisions.reason.failed', { detail: reason.slice(8) });
   if (REASONS.includes(reason)) return t(`decisions.reason.${reason}`);
@@ -99,6 +105,7 @@ export const ACTION_FILTERS = [
   'snooze',
   'pin',
   'rollback',
+  'verification',
   'deploy',
   'settings_change',
 ];

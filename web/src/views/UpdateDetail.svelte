@@ -11,6 +11,7 @@
   import Link from '../lib/Link.svelte';
   import Loading from '../lib/Loading.svelte';
   import Pill from '../lib/Pill.svelte';
+  import { evidenceLabel, verdictLabel, verdictPillClass, verifyReasonLabel } from '../lib/verify.js';
 
   let { id } = $props();
   let data = $state(null);
@@ -20,6 +21,7 @@
   let dialog = $state(null);
   let forceReason = $state('');
   let skipReason = $state('');
+  let rollbackReason = $state('');
   let snoozeOpen = $state(false);
   let typedName = $state('');
   let requestId = 0;
@@ -77,7 +79,9 @@
           ? { reason: forceReason.trim() || undefined, guards: data.guards }
           : action === 'skip'
             ? { reason: skipReason.trim() || undefined }
-            : undefined);
+            : action === 'rollback'
+              ? { reason: rollbackReason.trim() || undefined }
+              : undefined);
       await apiPost(`/api/update/${id}/${action}`, payload);
       toast(message ?? t(messages[action] ?? 'update.toast_action_sent'));
       triggerRefresh(0);
@@ -125,10 +129,15 @@
       return;
     }
     if (action === 'rollback') {
+      rollbackReason = '';
       dialog = {
         action,
         title: t('update.dialog_rollback_title', { name: data.name }),
-        text: t('update.dialog_rollback_text'),
+        text: t('update.dialog_rollback_versions', {
+          name: data.name,
+          current: data.current_version ?? data.version,
+          restore: data.restore_version ?? '',
+        }),
         confirmLabel: t('update.dialog_rollback_confirm'),
       };
       return;
@@ -326,6 +335,36 @@
       </section>
     </div>
 
+    <!-- Only when there is something to say: a verdict, or a watch still to be judged. -->
+    {#if data.verification?.verdict || (data.status === 'watching' && data.verification?.at == null)}
+      <section class="card">
+        <header><h2>{t('update.verification_heading')}</h2><span>{t('update.verification_note')}</span></header>
+        {#if data.verification.verdict}
+          <p class="risk-head">
+            <span class={verdictPillClass(data.verification.verdict)}>{verdictLabel(data.verification.verdict)}</span>
+            <b>{verifyReasonLabel(data.verification.reason)}</b>
+          </p>
+          {#if data.verification.recommend_rollback}
+            <p class="alert" role="alert">{t('update.verification_recommended')}</p>
+          {/if}
+          {#if data.verification.evidence?.length}
+            <ul class="risk-reasons">
+              {#each data.verification.evidence as code (code)}
+                <li>{evidenceLabel(code)}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if data.verification.at}
+            <p class="note">
+              {t('update.verification_window', { seconds: data.verification.window_seconds ?? '', time: when(data.verification.at) })}
+            </p>
+          {/if}
+        {:else}
+          <p class="note">{t('update.verification_pending')}</p>
+        {/if}
+      </section>
+    {/if}
+
     {#if data.checkpoints}
       <section class="card">
         <header><h2>{t('update.checkpoints_heading')}</h2></header>
@@ -398,6 +437,12 @@
       onconfirm={() => perform(dialog.action)}
       oncancel={() => (dialog = null)}
     >
+      {#if dialog.action === 'rollback'}
+        <label class="f">
+          <span>{t('update.rollback_reason_label')}</span>
+          <input type="text" bind:value={rollbackReason} maxlength="500" placeholder={t('update.rollback_reason_placeholder')} />
+        </label>
+      {/if}
       {#if dialog.action === 'skip'}
         <label class="f">
           <span>{t('update.skip_reason_label')}</span>

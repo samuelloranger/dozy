@@ -55,6 +55,7 @@ pub(super) async fn service(State(app): State<Arc<App>>, Path((project, service)
             "min_age": settings.and_then(|s| s.min_age.as_deref()).unwrap_or(""),
             "ignore": if settings.is_some_and(|s| s.ignore) { "yes" } else { "no" },
             "backup": settings.and_then(|s| s.backup.as_deref()).unwrap_or(""),
+            "auto_rollback": if settings.is_some_and(|s| s.auto_rollback) { "yes" } else { "no" },
         },
         "pin": pin.map(|p| json!({
             "until": p.until,
@@ -133,6 +134,9 @@ pub(super) async fn save_service(
     // Absent leaves it alone; empty goes back to the default.
     if form.contains_key("min_age") {
         values.push(("min_age", toml::Value::from(field(&form, "min_age"))));
+    }
+    if form.contains_key("auto_rollback") {
+        values.push(("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")));
     }
     let services = table(vec![(key.as_str(), toml::Value::Table(table(values)))]);
     let change = table(vec![("services", toml::Value::Table(services))]);

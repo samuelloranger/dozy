@@ -32,6 +32,7 @@ pub mod action {
     pub const UNSKIP: &str = "unskip";
     pub const SNOOZE: &str = "snooze";
     pub const UNSNOOZE: &str = "unsnooze";
+    pub const VERIFICATION: &str = "verification";
     pub const PIN: &str = "pin";
     pub const UNPIN: &str = "unpin";
 }
