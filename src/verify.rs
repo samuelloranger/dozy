@@ -67,6 +67,9 @@ pub struct Assessment {
     /// Degraded/failed with a concrete signal recommends a rollback.
     /// A requested stop does not.
     pub recommend_rollback: bool,
+    /// The signal is strong enough to act on without the owner. A log spike
+    /// or a healthcheck still starting only recommends.
+    pub allows_auto_rollback: bool,
 }
 
 fn evidence(f: &Facts) -> Vec<String> {
@@ -110,6 +113,7 @@ pub fn assess(f: &Facts, checks: &Checks) -> Assessment {
         reason: reason.to_string(),
         evidence: evidence.clone(),
         recommend_rollback,
+        allows_auto_rollback: recommend_rollback,
     };
 
     // A finished one-shot job verified itself by exiting cleanly.
@@ -143,7 +147,9 @@ pub fn assess(f: &Facts, checks: &Checks) -> Assessment {
         signals.push("log errors");
     }
     if let Some(reason) = signals.first() {
-        return done(Verdict::Degraded, reason, true);
+        // A slow start or a noisy log is not proof that the new version is broken.
+        let proven = signals.iter().any(|s| !matches!(*s, "healthcheck starting" | "log errors"));
+        return Assessment { allows_auto_rollback: proven, ..done(Verdict::Degraded, reason, true) };
     }
     done(Verdict::Healthy, "verified", false)
 }
@@ -151,7 +157,7 @@ pub fn assess(f: &Facts, checks: &Checks) -> Assessment {
 /// Whether verification may roll back on its own. Every condition must hold:
 /// the master switch, this service's explicit opt-in (default off), a
 /// stateless service, a lane that is not `never`/ignored, an update Dozy
-/// itself applied, a verdict that recommends it, and the window still open.
+/// itself applied, a verdict strong enough to act on, and the window still open.
 /// Auth, the fresh-backup hard stop and the never lane are untouched.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AutoRollback {
@@ -160,7 +166,7 @@ pub struct AutoRollback {
     pub stateful: bool,
     pub excluded_lane: bool,
     pub applied_by_dozy: bool,
-    pub recommend_rollback: bool,
+    pub verdict_allows: bool,
     pub seconds_since_apply: i64,
     pub window_seconds: i64,
 }
@@ -171,7 +177,7 @@ pub fn may_auto_roll_back(a: &AutoRollback) -> bool {
         && !a.stateful
         && !a.excluded_lane
         && a.applied_by_dozy
-        && a.recommend_rollback
+        && a.verdict_allows
         && a.seconds_since_apply <= a.window_seconds
 }
 
@@ -181,6 +187,8 @@ const ERROR_MARKERS: [&str; 8] = [
 
 /// Counts error-looking lines in recent logs and keeps a few as evidence.
 /// Deliberately simple and deterministic: a spike is a count, not a model.
+// shortcut: substring match, so `errors=0` or `/api/errors` count too; that is
+// why a spike only recommends. Tighten if log-only verdicts prove noisy.
 pub fn count_log_errors(text: &str) -> (i64, Vec<String>) {
     let mut count = 0i64;
     let mut samples = Vec::new();
@@ -264,6 +272,22 @@ mod tests {
     }
 
     #[test]
+    fn a_noisy_log_or_a_slow_start_recommends_but_never_acts_alone() {
+        let noisy = Facts { log_errors: Some(50), ..running() };
+        let starting = Facts {
+            observation: Observation { health: "starting".into(), ..running().observation },
+            ..running()
+        };
+        for facts in [&noisy, &starting] {
+            let a = assess(facts, &Checks::default());
+            assert!(a.recommend_rollback && !a.allows_auto_rollback, "{}", a.reason);
+        }
+        // Next to a real signal, the same noise does not hold the rollback back.
+        let restarted = Facts { observation: Observation { restarts: 1, ..starting.observation }, ..noisy };
+        assert!(assess(&restarted, &Checks::default()).allows_auto_rollback);
+    }
+
+    #[test]
     fn hard_failures_ignore_the_check_toggles_and_a_requested_stop_does_not_push() {
         let unhealthy = Facts {
             observation: Observation { health: "unhealthy".into(), ..running().observation },
@@ -287,7 +311,7 @@ mod tests {
             master_enabled: true,
             service_opt_in: true,
             applied_by_dozy: true,
-            recommend_rollback: true,
+            verdict_allows: true,
             seconds_since_apply: 120,
             window_seconds: 600,
             ..Default::default()
@@ -301,7 +325,7 @@ mod tests {
         assert!(!may_auto_roll_back(&AutoRollback { excluded_lane: true, ..allowed }));
         // Only what Dozy applied, only on a recommendation, only in-window.
         assert!(!may_auto_roll_back(&AutoRollback { applied_by_dozy: false, ..allowed }));
-        assert!(!may_auto_roll_back(&AutoRollback { recommend_rollback: false, ..allowed }));
+        assert!(!may_auto_roll_back(&AutoRollback { verdict_allows: false, ..allowed }));
         assert!(!may_auto_roll_back(&AutoRollback { seconds_since_apply: 601, ..allowed }));
     }
 

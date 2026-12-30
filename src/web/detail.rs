@@ -22,7 +22,7 @@ pub(super) async fn detail(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
     };
     let config = app.config();
     let offsets = config.checkpoint_seconds()?;
-    let previous = docker::image(&u.from_image).await.is_ok();
+    let previous = update::can_roll_back(&u, &update::containers(&app).await.unwrap_or_default()).await;
     let done = app.store.checkpoints(u.id)?;
     let busy = app.backing_up.lock().unwrap_or_else(|p| p.into_inner()).contains(&u.id);
     let short = |image: &str| image.trim_start_matches("sha256:").chars().take(12).collect::<String>();
@@ -108,7 +108,7 @@ fn actions(app: &App, u: &Update, previous: bool, excluded: bool) -> Vec<&'stati
         "held" => vec![if stale { "backup" } else { "apply" }, "release", "snooze", "skip"],
         "snoozed" => vec!["unsnooze", "skip"],
         "skipped" => vec!["unskip"],
-        "watching" | "failed" | "ok" | "untested" | "stopped" if previous => vec!["rollback"],
+        _ if previous => vec!["rollback"],
         _ => Vec::new(),
     }
 }

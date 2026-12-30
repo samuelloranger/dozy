@@ -216,10 +216,10 @@ impl Store {
     pub fn save_verification(&self, u: &Update) -> Result<()> {
         self.db().execute(
             "UPDATE updates SET verify_verdict=?2, verify_reason=?3, verify_evidence=?4, verify_at=?5,
-               verify_log_errors=?6, verify_window_seconds=?7, verify_recommend_rollback=?8 WHERE id=?1",
+               verify_log_errors=?6, verify_window_seconds=?7, verify_recommend_rollback=?8, log_excerpt=?9 WHERE id=?1",
             params![
                 u.id, u.verify_verdict, u.verify_reason, serde_json::to_string(&u.verify_evidence)?,
-                u.verify_at, u.verify_log_errors, u.verify_window_seconds, u.verify_recommend_rollback
+                u.verify_at, u.verify_log_errors, u.verify_window_seconds, u.verify_recommend_rollback, u.log_excerpt
             ],
         )?;
         self.changed();
@@ -349,9 +349,39 @@ mod tests {
         assert_eq!(saved.verify_evidence, ["state:running", "logs:errors:12"]);
         assert_eq!(saved.verify_log_errors, Some(12));
         assert!(saved.rollback_recommended());
+        // The verdict alone also keeps the log lines behind it: a rollback saves nothing else.
+        u.log_excerpt = Some("ERROR: boom".into());
+        store.save_verification(&u).unwrap();
+        assert_eq!(store.update(u.id).unwrap().unwrap().log_excerpt.as_deref(), Some("ERROR: boom"));
         // A fresh watch clears the old verdict.
         store.start_watch(u.id, 2000).unwrap();
         assert!(store.update(u.id).unwrap().unwrap().verify_verdict.is_none());
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+
+    #[test]
+    fn upgrading_does_not_judge_updates_that_were_already_old() {
+        let path = std::env::temp_dir().join(format!("dozy-upgrade-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Store::open(&path).unwrap();
+        let id = store.add_pending(&Update { key: "p/s".into(), ..Default::default() }, 1).unwrap();
+        store.start_watch(id, 100).unwrap();
+        // The database as the previous release left it.
+        for column in ["verify_verdict", "verify_reason", "verify_evidence", "verify_at", "verify_log_errors",
+            "verify_window_seconds", "verify_recommend_rollback"] {
+            store.db().execute(&format!("ALTER TABLE updates DROP COLUMN {column}"), []).unwrap();
+        }
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert!(!store.update(id).unwrap().unwrap().verification_due());
+        // A later apply of the same update is judged, and reopening changes nothing.
+        store.start_watch(id, 100).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert!(store.update(id).unwrap().unwrap().verification_due());
         drop(store);
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));

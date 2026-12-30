@@ -120,7 +120,8 @@ works with no AI connected; the summarizer cannot soften or hide it:
 Which checks run (container health, restart count, HTTP probe, log errors) is set in
 Settings; turning one off only removes its degraded signal — hard failures always fail.
 The verdict, its reason, its evidence and the log-error count are stored on the update
-and journaled in the decisions audit.
+and journaled in the decisions audit. Updates already under watch and more than ten
+minutes old when Dozy is upgraded to this version are not judged after the fact.
 
 On **degraded** or **failed**, rollback is recommended on the home page and in the
 notification (ntfy / Web Push), with the reason; one click — after a confirmation naming
@@ -128,7 +129,8 @@ the service and the version restored, with an optional journaled reason — exec
 from the home card or the update page.
 
 **Automatic rollback is opt-in per service** (Settings → Updates, off by default for
-every service), under the global `auto_rollback` master switch. Even opted in, it only
+every service), under the global `auto_rollback` master switch. A log-error spike or a
+healthcheck still starting never triggers it: they only recommend. Even opted in, it only
 covers a stateless service, never the `never` lane or an ignored service, only an update
 Dozy applied itself, and only inside the verification window. Stateful services never
 roll back automatically. Auth, the fresh-backup hard stop and the never lane are

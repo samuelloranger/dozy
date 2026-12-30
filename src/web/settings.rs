@@ -44,10 +44,6 @@ pub(super) fn table(pairs: Vec<(&str, toml::Value)>) -> toml::Table {
     pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
-fn table_owned(pairs: Vec<(String, toml::Value)>) -> toml::Table {
-    pairs.into_iter().collect()
-}
-
 fn stored_overlay(app: &App, key: &str) -> anyhow::Result<toml::Table> {
     match app.store.setting(key)? {
         Some(text) => Ok(config::parse_overlay(&text)?),
@@ -154,7 +150,8 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
         Backend::Opencode => "opencode",
     };
     let verification_services = app.store.known()?.iter().map(|known| {
-        let service = app.config().services.get(&known.key);
+        let cfg = app.config();
+        let service = cfg.services.get(&known.key);
         json!({
             "key": known.key,
             "name": crate::notify::name(&known.key),
@@ -235,6 +232,21 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
     reply(&app, data)
 }
 
+/// The opt-ins the form changed, one `auto_rollback_service:<project/service>`
+/// field per known service. Storing an unchanged one would shadow the config
+/// file from then on. A service removed since the page loaded is ignored.
+fn changed_opt_ins(form: &HashMap<String, String>, known: &[String], current: impl Fn(&str) -> bool) -> toml::Table {
+    let mut services = toml::Table::new();
+    for key in known {
+        let Some(value) = form.get(&format!("auto_rollback_service:{key}")) else { continue };
+        let wanted = value.trim() == "yes";
+        if wanted != current(key) {
+            services.insert(key.clone(), toml::Value::Table(table(vec![("auto_rollback", toml::Value::from(wanted))])));
+        }
+    }
+    services
+}
+
 pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap, Json(form): Fields) -> Response {
     if let Some(no) = refused(&headers) {
         return no;
@@ -293,23 +305,13 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
             pairs.push((key, toml::Value::from(field(&form, key) == "yes")));
         }
     }
-    // Per-service auto-rollback opt-ins, default off: one field per known
-    // service, `auto_rollback_service:<project/service>` = yes/no. Unknown
-    // keys (a service removed since the page loaded) are ignored.
+    // Per-service auto-rollback opt-ins, default off.
     let known: Vec<String> = app.store.known().map(|all| all.into_iter().map(|k| k.key).collect()).unwrap_or_default();
-    let mut service_pairs: Vec<(String, toml::Value)> = Vec::new();
-    for (key, value) in &form {
-        if let Some(service_key) = key.strip_prefix("auto_rollback_service:")
-            && known.iter().any(|k| k == service_key)
-        {
-            service_pairs.push((
-                service_key.to_string(),
-                toml::Value::Table(table(vec![("auto_rollback", toml::Value::from(value.trim() == "yes"))])),
-            ));
-        }
-    }
+    let service_pairs = changed_opt_ins(&form, &known, |key| {
+        app.config().services.get(key).is_some_and(|s| s.auto_rollback)
+    });
     if !service_pairs.is_empty() {
-        pairs.push(("services", toml::Value::Table(table_owned(service_pairs))));
+        pairs.push(("services", toml::Value::Table(service_pairs)));
     }
     if !unknown_risk.is_empty() {
         pairs.push(("unknown_risk", toml::Value::from(unknown_risk)));
@@ -670,5 +672,21 @@ pub(super) async fn self_update_apply(State(app): State<Arc<App>>, headers: Head
         record();
         let _ = app.store.set_meta("self_update_available", "");
         Json(json!({ "note": s().api_self_update_manual_restart })).into_response()
+    }
+}
+
+#[cfg(test)]
+mod opt_in_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_changed_opt_in_is_stored() {
+        let form: HashMap<String, String> = [("p/on", "yes"), ("p/off", "no"), ("p/new", "yes"), ("p/gone", "yes")]
+            .into_iter()
+            .map(|(key, value)| (format!("auto_rollback_service:{key}"), value.to_string()))
+            .collect();
+        let known = ["p/on", "p/off", "p/new", "p/absent"].map(String::from);
+        let changed = changed_opt_ins(&form, &known, |key| key == "p/on");
+        assert_eq!(changed.keys().collect::<Vec<_>>(), ["p/new"]);
     }
 }

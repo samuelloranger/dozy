@@ -335,7 +335,8 @@
       </section>
     </div>
 
-    {#if data.verification}
+    <!-- Only when there is something to say: a verdict, or a watch still to be judged. -->
+    {#if data.verification?.verdict || (data.status === 'watching' && data.verification?.at == null)}
       <section class="card">
         <header><h2>{t('update.verification_heading')}</h2><span>{t('update.verification_note')}</span></header>
         {#if data.verification.verdict}
@@ -358,7 +359,7 @@
               {t('update.verification_window', { seconds: data.verification.window_seconds ?? '', time: when(data.verification.at) })}
             </p>
           {/if}
-        {:else if data.applied_at}
+        {:else}
           <p class="note">{t('update.verification_pending')}</p>
         {/if}
       </section>

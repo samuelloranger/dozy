@@ -117,6 +117,12 @@ impl Update {
             && !matches!(self.reason.as_deref(), Some("apply failed" | "interrupted" | "snooze expired"))
     }
 
+    /// Still to be judged. A time without a verdict marks an update that was
+    /// already under watch when verification arrived: it is never judged late.
+    pub fn verification_due(&self) -> bool {
+        self.verify_verdict.is_none() && self.verify_at.is_none()
+    }
+
     /// Verification recommends going back and it has not happened yet.
     pub fn rollback_recommended(&self) -> bool {
         self.verify_recommend_rollback

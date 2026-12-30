@@ -2,11 +2,28 @@
 
 use super::compose::{release_hold, remember, switch_update, with_dependents};
 use super::{containers, journal, lock, stopping};
-use crate::docker::{self, Project};
+use crate::docker::{self, Container, Project};
 use crate::i18n::{fill, s};
-use crate::store::{Actor, NewDecision, action};
+use crate::store::{Actor, NewDecision, Update, action};
 use crate::{App, now};
 use anyhow::{Context, Result, anyhow, bail};
+use std::collections::BTreeMap;
+
+/// The states a rollback starts from.
+fn can_leave(status: &str) -> bool {
+    matches!(status, "watching" | "failed" | "ok" | "untested" | "stopped")
+}
+
+/// Going back means something only while the service runs the image of this
+/// update: after a failed apply the previous one is already there.
+fn replaces(u: &Update, running_image: Option<&str>) -> bool {
+    can_leave(&u.status) && running_image == Some(u.to_image.as_str())
+}
+
+/// Whether the pages may offer a rollback: what `roll_back` would accept.
+pub async fn can_roll_back(u: &Update, running: &BTreeMap<String, Container>) -> bool {
+    replaces(u, running.get(&u.key).map(|c| c.image_id.as_str())) && docker::image(&u.from_image).await.is_ok()
+}
 
 /// Puts the previous image back and never proposes the faulty one again.
 pub async fn rollback(app: &App, id: i64, reason: &str, actor: Actor) -> Result<()> {
@@ -31,7 +48,7 @@ pub async fn rollback_locked(app: &App, id: i64, reason: &str, actor: Actor) -> 
 
 async fn roll_back(app: &App, id: i64, reason: &str, actor: Actor) -> Result<()> {
     let u = app.store.update(id)?.ok_or_else(|| anyhow!("{}", fill(s().err_no_update, &[("id", id.to_string())])))?;
-    if !matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested" | "stopped") {
+    if !can_leave(&u.status) {
         bail!("{}", fill(s().err_cannot_roll_back, &[("id", id.to_string()), ("status", u.status.clone())]));
     }
     let containers = containers(app).await?;
@@ -96,4 +113,19 @@ pub fn set_held(app: &App, id: i64, held: bool, actor: Actor) -> Result<()> {
     let entry = if held { action::HOLD } else { action::RELEASE };
     journal(app, NewDecision::new(entry, actor).update(id, &u.key).reason("asked by the owner"));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rollback_needs_the_new_image_to_be_running() {
+        let u = Update { status: "failed".into(), from_image: "old".into(), to_image: "new".into(), ..Default::default() };
+        assert!(replaces(&u, Some("new")));
+        // A failed apply leaves the previous image in place.
+        assert!(!replaces(&u, Some("old")));
+        assert!(!replaces(&u, None));
+        assert!(!replaces(&Update { status: "rolled_back".into(), ..u }, Some("new")));
+    }
 }

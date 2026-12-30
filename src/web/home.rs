@@ -29,12 +29,19 @@ pub(super) async fn home(State(app): State<Arc<App>>) -> Reply {
     let checked_at = app.store.meta("checked_at")?.and_then(|v| v.parse::<i64>().ok());
     let check_report = app.store.meta("check_report")?;
     let count = |status: &str| recent.iter().filter(|u| u.status == status).count();
-    // Rollback straight from the card (#8): only when the previous image is
-    // still there and the update is in a rollbackable state.
+    // Rollback straight from the card (#8), offered only when it would be accepted.
+    let running = if attention.is_empty() {
+        Default::default()
+    } else {
+        // Docker not answering hides the button; the rest of the page still loads.
+        crate::update::containers(&app).await.unwrap_or_else(|e| {
+            eprintln!("containers: {e:#}");
+            Default::default()
+        })
+    };
     let mut attention_items = Vec::new();
     for u in &attention {
-        let rollbackable = matches!(u.status.as_str(), "watching" | "failed" | "ok" | "untested" | "stopped");
-        let can_rollback = rollbackable && crate::docker::image(&u.from_image).await.is_ok();
+        let can_rollback = crate::update::can_roll_back(u, &running).await;
         let short = |image: &str| image.trim_start_matches("sha256:").chars().take(12).collect::<String>();
         attention_items.push(json!({
             "id": u.id,

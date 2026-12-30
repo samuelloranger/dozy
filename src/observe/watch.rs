@@ -33,7 +33,7 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
     }
     // The verification window ends before the checkpoints do (10m vs 23h by
     // default): judge then, recommend, and keep watching for the final verdict.
-    if u.verify_verdict.is_none() && now - u.applied_at >= window {
+    if u.verification_due() && now - u.applied_at >= window {
         if verify_now(app, &mut u, c, &observation, now).await? {
             return Ok(()); // rolled back on its own; the row already says so
         }
@@ -41,7 +41,7 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
     pass_checkpoints(app, &mut u, &observation, c, &checkpoints, grace, now)?;
     if u.next_checkpoint as usize >= checkpoints.len() {
         // A window longer than the checkpoints is judged at the conclusion.
-        if u.verify_verdict.is_none() && verify_now(app, &mut u, c, &observation, now).await? {
+        if u.verification_due() && verify_now(app, &mut u, c, &observation, now).await? {
             return Ok(());
         }
         conclude(&mut u, &observation, checkpoints[0], now).await;
@@ -161,7 +161,7 @@ async fn verify_now(
 
     // Automatic rollback: master switch AND this service's explicit opt-in
     // (default off), stateless only, never-lane/ignored excluded, only what
-    // Dozy applied itself, only on a recommendation, only inside the window
+    // Dozy applied itself, only on a proven signal, only inside the window
     // (plus one observation grace for the tick that lands on its edge).
     let grace = crate::config::duration(&config.interval).map_or(120, |d| d.as_secs() as i64 * 2 + 60);
     let excluded = c.is_some_and(|c| c.opted_out)
@@ -173,7 +173,7 @@ async fn verify_now(
         stateful: update::stateful(app, &u.key),
         excluded_lane: excluded,
         applied_by_dozy: u.origin == "dozy",
-        recommend_rollback: assessment.recommend_rollback,
+        verdict_allows: assessment.allows_auto_rollback,
         seconds_since_apply: now - u.applied_at,
         window_seconds: config.verification_window_seconds() + grace,
     });

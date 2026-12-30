@@ -63,10 +63,10 @@ evidence on the update page. Degraded or failed recommends a rollback on Home an
 the notification. It is deterministic and works with no AI; the summarizer cannot hide
 a failed verification.
 
-Automatic rollback needs the service's explicit opt-in in Settings → Updates (off by
-default), the global master switch, a stateless service, and a recommendation inside
-the window. Stateful services are always yours to roll back deliberately, with your
-backup.
+A log-error spike or a slow-starting healthcheck only recommends. Automatic rollback
+needs the service's explicit opt-in in Settings → Updates (off by default), the global
+master switch, a stateless service, and a recommendation inside the window. Stateful
+services are always yours to roll back deliberately, with your backup.
 
 ## Does Dozy need AI?
 
