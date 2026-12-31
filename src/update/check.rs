@@ -218,8 +218,8 @@ async fn check(
         // Someone edited the compose file and has not applied it: not ours to do.
         return Ok(Some(format!("{key}: compose file changed, left alone")));
     }
-    let old = docker::image(&c.image_id).await.context(s().err_running_image)?;
-    let Some((new, by_digest)) = newer_image(app, c, &old).await? else { return Ok(None) };
+    let mut old = docker::image(&c.image_id).await.context(s().err_running_image)?;
+    let Some((mut new, by_digest)) = newer_image(app, c, &old).await? else { return Ok(None) };
     if app.store.is_refused(&key, &new.id)? {
         return Ok(None);
     }
@@ -228,9 +228,43 @@ async fn check(
     if app.store.snoozed_for(&key, &new.id)?.is_some() {
         return Ok(None);
     }
-    // The same image seen again keeps its age and its summary.
     let known = app.store.pending_for(&key)?.filter(|p| p.to_image == new.id);
-    let mut u = known.clone().unwrap_or_else(|| found(c, old, new, by_digest));
+    let is_new = known.is_none();
+    if known.as_ref().is_none_or(|p| p.from_version.is_none() || p.to_version.is_none()) {
+        super::fill_version(app, &c.image_ref, &mut old).await;
+        super::fill_version(app, &c.image_ref, &mut new).await;
+    }
+    // The same image seen again keeps its age and its summary; a version filled in later
+    // replaces an earlier empty reading so the notes can be found.
+    let mut u = match known {
+        Some(mut pending) => {
+            if pending.from_version != old.version
+                || pending.to_version != new.version
+                || pending.from_revision != old.revision
+                || pending.to_revision != new.revision
+            {
+                pending.from_version = old.version;
+                pending.to_version = new.version;
+                pending.from_revision = old.revision;
+                pending.to_revision = new.revision;
+                if app.store.save_versions(&pending)? {
+                    pending.notes_url = None;
+                    pending.notes_kind = None;
+                    pending.summary = None;
+                    pending.risk = None;
+                    pending.breaking.clear();
+                    pending.risk_score = None;
+                    pending.risk_level = None;
+                    pending.risk_reasons.clear();
+                    pending.risk_findings.clear();
+                    pending.brain_error = None;
+                    pending.attempts = 0;
+                }
+            }
+            pending
+        }
+        None => found(c, old, new, by_digest),
+    };
     let arrow = notify::version(&u);
     if mode == Mode::DryRun {
         let mut judged = candidate(app, c, &u);
@@ -243,7 +277,7 @@ async fn check(
             Err(reason) => format!("{key} {arrow}: would wait ({reason})"),
         }));
     }
-    if known.is_none() {
+    if is_new {
         u.id = app.store.add_pending(&u, u.detected_at)?;
     }
     decide(app, c, u, &arrow, mode).await

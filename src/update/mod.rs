@@ -30,7 +30,8 @@ pub use rules::{backup_fresh, guards, lane, maturing_seconds, stateful};
 
 use crate::App;
 use crate::store::NewDecision;
-use crate::docker::{self, Container};
+use crate::docker::{self, Container, Image};
+use crate::registry;
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -73,6 +74,23 @@ async fn project_containers(project: &str) -> Result<BTreeMap<String, Container>
 
 pub async fn containers(app: &App) -> Result<BTreeMap<String, Container>> {
     Ok(by_key(docker::containers(&app.config().stacks_dir).await?))
+}
+
+/// Fills a missing OCI version from the registry: some images publish only a major tag
+/// (`louislam/uptime-kuma:2`) and no version label, so the digest names their build.
+pub(crate) async fn fill_version(app: &App, image_ref: &str, image: &mut Image) {
+    if image.version.is_some() {
+        return;
+    }
+    let Some(reference) = registry::parse(image_ref) else { return };
+    let Some(digest) = image.digests.iter().filter_map(|d| d.split_once('@').map(|(_, hash)| hash)).next() else {
+        return;
+    };
+    match registry::version_for_digest(&app.http, &reference, digest).await {
+        Ok(Some(version)) => image.version = Some(version),
+        Ok(None) => {}
+        Err(e) => eprintln!("{}: version lookup failed ({e:#})", reference.name),
+    }
 }
 
 fn stopping(app: &App) -> bool {

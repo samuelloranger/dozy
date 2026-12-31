@@ -66,8 +66,10 @@ pub async fn bump(app: &Arc<App>, project: &str, service: &str, requested_tag: O
     edit::check_editable(&project, service, &c.image_ref)?;
 
     docker::pull(&new_ref).await.with_context(|| fill(s().err_pull_failed, &[("image", new_ref.clone())]))?;
-    let new = docker::image(&new_ref).await?;
-    let old = docker::image(&c.image_id).await.context(s().err_current_image)?;
+    let mut new = docker::image(&new_ref).await?;
+    let mut old = docker::image(&c.image_id).await.context(s().err_current_image)?;
+    super::fill_version(app, &c.image_ref, &mut old).await;
+    super::fill_version(app, &c.image_ref, &mut new).await;
     let record = update_record(&c, &old, &new, &new_ref, now());
     let id = app.store.add_bump(&record, record.detected_at)?;
     journal(app, NewDecision::new(action::BUMP, actor.clone()).update(id, &key).reason(format!("tag {tag}")));

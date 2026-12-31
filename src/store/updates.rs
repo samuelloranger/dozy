@@ -226,6 +226,21 @@ impl Store {
         Ok(())
     }
 
+    /// Backfills versions or revisions found after the update was recorded. A changed
+    /// version clears the enrichment so the notes are read for the right range.
+    pub fn save_versions(&self, u: &Update) -> Result<bool> {
+        let changed = self.db().execute(
+            "UPDATE updates SET from_version=?2, to_version=?3, from_revision=?4, to_revision=?5,
+               notes_url=NULL, notes_kind=NULL, summary=NULL, risk=NULL, breaking=NULL, brain_error=NULL,
+               attempts=0, enriched=0, risk_score=NULL, risk_level=NULL, risk_reasons=NULL, risk_findings=NULL
+             WHERE id=?1 AND status='pending' AND (
+               from_version IS NOT ?2 OR to_version IS NOT ?3 OR from_revision IS NOT ?4 OR to_revision IS NOT ?5)",
+            params![u.id, u.from_version, u.to_version, u.from_revision, u.to_revision],
+        )?;
+        self.changed();
+        Ok(changed > 0)
+    }
+
     pub fn save_enrichment(&self, u: &Update, done: bool) -> Result<()> {
         let breaking = serde_json::to_string(&u.breaking)?;
         let reasons = serde_json::to_string(&u.risk_reasons)?;
@@ -382,6 +397,29 @@ mod tests {
         drop(store);
         let store = Store::open(&path).unwrap();
         assert!(store.update(id).unwrap().unwrap().verification_due());
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+
+    #[test]
+    fn a_version_found_later_clears_the_empty_reading() {
+        let path = std::env::temp_dir().join(format!("dozy-versions-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Store::open(&path).unwrap();
+        let mut u = Update { key: "p/s".into(), ..Default::default() };
+        u.id = store.add_pending(&u, 1).unwrap();
+        u.notes_kind = Some("none".into());
+        u.set_risk(&crate::risk::Assessment::unknown("no_notes"));
+        store.save_enrichment(&u, true).unwrap();
+        u.from_version = Some("2.5.13".into());
+        u.to_version = Some("2.5.14".into());
+        assert!(store.save_versions(&u).unwrap());
+        let saved = store.update(u.id).unwrap().unwrap();
+        assert_eq!((saved.from_version.as_deref(), saved.to_version.as_deref()), (Some("2.5.13"), Some("2.5.14")));
+        assert!(saved.notes_kind.is_none() && saved.risk_level.is_none() && saved.attempts == 0);
+        assert!(!store.save_versions(&saved).unwrap());
         drop(store);
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
