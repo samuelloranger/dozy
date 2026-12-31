@@ -24,6 +24,8 @@ pub struct App {
     pub running: tokio::sync::Mutex<()>,
     /// One manual bump at a time: pulling and recording a tag is short and serialized.
     pub bumping: tokio::sync::Mutex<()>,
+    /// One planner batch at a time: a scheduled window and a manual approval never race.
+    pub batching: tokio::sync::Mutex<()>,
     /// Checks started from the page that have not finished yet: a service key, or `*` for all.
     pub checking: std::sync::Mutex<HashSet<String>>,
     /// Updates waiting for their backup to finish, then being applied.
@@ -163,6 +165,7 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         summarizing: Default::default(),
         running: Default::default(),
         bumping: Default::default(),
+        batching: Default::default(),
         checking: Default::default(),
         backing_up: Default::default(),
         backup_run: Default::default(),

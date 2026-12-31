@@ -9,6 +9,7 @@ use super::compose::with_dependents;
 use super::rules::{backup_fresh, lane, stateful};
 use super::{apply_in_batch, containers, journal, pinned};
 use crate::docker::Project;
+use crate::notify;
 use crate::planner::{self, Candidate, Outcome, Plan, Window};
 use crate::policy::Lane;
 use crate::store::{Actor, NewDecision, action};
@@ -285,7 +286,13 @@ pub fn cancel(app: &App, actor: Actor) -> Result<bool> {
 /// failure. Each apply journals its own decision; the outcome is kept for
 /// the rollback offer.
 pub async fn apply_batch(app: &App, ids: &[i64], actor: Actor) -> Result<LastOutcome> {
+    // One batch at a time: a scheduled window firing at the same moment never
+    // races this approval into a spurious "not waiting" failure.
+    let _batch = app.batching.lock().await;
     let steps = approved_steps(app, ids).await?;
+    // Applying now takes over from any window approval this batch held: clear
+    // it (journaled like a cancel) so the card does not keep promising it.
+    cancel(app, actor.clone())?;
     Ok(run(app, &steps, actor).await)
 }
 
@@ -312,6 +319,7 @@ async fn run(app: &App, steps: &[planner::Step], actor: Actor) -> LastOutcome {
 /// it first, so a crash mid-batch never replays it. Steps the fresh plan
 /// no longer proposes are dropped and journaled, never forced.
 pub async fn run_due(app: &App) -> Result<()> {
+    let _batch = app.batching.lock().await;
     let Some(entry) = scheduled(app)? else {
         return Ok(());
     };
@@ -320,7 +328,17 @@ pub async fn run_due(app: &App) -> Result<()> {
     }
     app.store.set_meta(SCHEDULED_KEY, "")?;
     let actor = Actor::human(entry.actor_name.clone());
-    let proposal = propose(app).await?;
+    let proposal = match propose(app).await {
+        Ok(proposal) => proposal,
+        Err(e) => {
+            // Nothing ran yet: put the approval back so the next tick retries
+            // instead of losing it silently.
+            if let Ok(text) = serde_json::to_string(&entry) {
+                let _ = app.store.set_meta(SCHEDULED_KEY, &text);
+            }
+            return Err(e);
+        }
+    };
     let steps: Vec<planner::Step> = proposal
         .plan
         .batch
@@ -347,6 +365,17 @@ pub async fn run_due(app: &App) -> Result<()> {
         "planner: batch applied {:?}, failed {:?}, remaining {:?}",
         outcome.applied, outcome.failed, outcome.remaining
     );
+    if outcome.failed.is_some()
+        && let Err(e) = notify::batch_failed(
+            app,
+            outcome.applied.len(),
+            outcome.remaining.len(),
+            outcome.error.as_deref().unwrap_or("failed"),
+        )
+        .await
+    {
+        eprintln!("planner: notification failed: {e:#}");
+    }
     Ok(())
 }
 

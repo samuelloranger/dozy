@@ -185,9 +185,6 @@ rejected at startup, so typos fail loudly instead of being ignored.
 | `ignore` | Exclude the service entirely. |
 | `lane` | `auto`, `ask`, or `never` for this service. |
 | `backup` | Dump filename prefix under `backup_dir`; declaring it makes the service stateful. |
-| `planner_enabled` | `true` | Propose an ordered safe batch on Home. Settings → Updates. |
-| `planner_max_batch` | `10` | Most updates one proposed batch may contain (1–50). Settings → Updates. |
-| `planner_window` | — | Preferred maintenance window (`HH:MM`). Unset = suggested from apply/snooze habits. Settings → Updates. |
 | `min_age` | Per-service maturity delay. |
 | `auto_rollback` | Explicit opt-in (default `false`): roll this service back automatically when verification recommends it. Stateless only; set per service in Settings → Updates. |
 

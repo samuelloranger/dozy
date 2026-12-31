@@ -199,16 +199,54 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
             }
         }
     }
-    // Whatever never became ready sits on a dependency cycle.
+    // Whatever never became ready sits on a dependency cycle, or depends on
+    // one: cycle members are named, and their dependents are named as waiting
+    // on an excluded dependency. `ordered` is already clean either way.
     if ordered.len() < admitted.len() {
         let placed: BTreeSet<&str> = ordered.iter().map(|c| c.key.as_str()).collect();
+        let unplaced: BTreeSet<&str> = admitted
+            .iter()
+            .map(|c| c.key.as_str())
+            .filter(|key| !placed.contains(key))
+            .collect();
         for c in &admitted {
-            if !placed.contains(c.key.as_str()) {
-                reasons.get_mut(&c.id).unwrap().push("dependency cycle");
+            let key = c.key.as_str();
+            if placed.contains(key) {
+                continue;
             }
+            // A path from any of its dependencies back to `key` within the
+            // unplaced nodes means `key` itself is on the cycle.
+            let mut stack: Vec<&str> = c
+                .depends_on
+                .iter()
+                .map(String::as_str)
+                .filter(|dep| unplaced.contains(dep))
+                .collect();
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            let mut in_cycle = false;
+            while let Some(node) = stack.pop() {
+                if node == key {
+                    in_cycle = true;
+                    break;
+                }
+                if !seen.insert(node) {
+                    continue;
+                }
+                if let Some(dep) = by_key.get(node) {
+                    stack.extend(
+                        dep.depends_on
+                            .iter()
+                            .map(String::as_str)
+                            .filter(|d| unplaced.contains(d)),
+                    );
+                }
+            }
+            reasons.get_mut(&c.id).unwrap().push(if in_cycle {
+                "dependency cycle"
+            } else {
+                "dependency excluded"
+            });
         }
-        // Dependents of the cycle that were placed cannot exist (their
-        // indegree never reached zero), so `ordered` is already clean.
     }
 
     let mut batch = Vec::new();
@@ -339,7 +377,13 @@ pub fn suggest_window(
         .collect();
     minutes.sort_unstable();
     let median = minutes[minutes.len() / 2];
-    let minute = ((median + 7) / 15 * 15) % 60;
+    let rounded = (median + 7) / 15 * 15;
+    // Rounding :53 up lands on the next hour, not :00 of the same one.
+    let (hour, minute) = if rounded >= 60 {
+        ((hour + 1) % 24, rounded - 60)
+    } else {
+        (hour, rounded)
+    };
     Window {
         at: format!("{hour:02}:{minute:02}"),
         source: "history",
@@ -511,6 +555,28 @@ mod tests {
     }
 
     #[test]
+    fn a_dependent_of_a_cycle_waits_on_an_excluded_dependency() {
+        let mut a = candidate(1, "p/a");
+        a.depends_on = vec!["p/b".into()];
+        let mut b = candidate(2, "p/b");
+        b.depends_on = vec!["p/a".into()];
+        let mut c = candidate(3, "p/c");
+        c.depends_on = vec!["p/a".into()];
+        let plan = build(&[a, b, c], 10, 60);
+        assert!(plan.batch.is_empty());
+        let reasons = |id: i64| {
+            plan.excluded
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| e.reasons.clone())
+                .unwrap()
+        };
+        assert_eq!(reasons(1), ["dependency cycle"]);
+        assert_eq!(reasons(2), ["dependency cycle"]);
+        assert_eq!(reasons(3), ["dependency excluded"]);
+    }
+
+    #[test]
     fn snoozed_and_scheduled_updates_are_not_proposed() {
         let mut snoozed = candidate(1, "a/snoozed");
         snoozed.status = "snoozed".into();
@@ -538,6 +604,9 @@ mod tests {
         let empty = suggest_window(None, &[], &[], Some("06:00"));
         assert_eq!((empty.at.as_str(), empty.source), ("06:00", "default"));
         assert_eq!(suggest_window(None, &[], &[], None).at, "03:00");
+        // Rounding past :52 advances the hour instead of wrapping to :00.
+        let late = suggest_window(None, &[(21, 53), (21, 55)], &[], None);
+        assert_eq!(late.at, "22:00");
     }
 
     #[tokio::test]

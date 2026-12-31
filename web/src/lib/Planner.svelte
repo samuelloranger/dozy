@@ -11,6 +11,7 @@
   let windowAt = $state('');
   let busy = $state(false);
   let dialog = $state(null); // 'apply' | 'schedule'
+  let rollbackDialog = $state(null);
   let rollingBack = $state(null);
   let requestId = 0;
 
@@ -119,7 +120,7 @@
             </p>
           </div>
           <div class="btns">
-            <button class="btn" type="button" disabled={rollingBack === item.id} onclick={() => rollback(item)}>
+            <button class="btn" type="button" disabled={rollingBack === item.id} onclick={() => (rollbackDialog = item)}>
               {rollingBack === item.id ? t('update.rollback_running') : t('home.rollback')}
             </button>
           </div>
@@ -205,6 +206,24 @@
           ? act('/api/plan/apply', { ids }, 'planner.toast_applied')
           : act('/api/plan/schedule', { ids, window: windowAt }, 'planner.toast_scheduled')}
       oncancel={() => (dialog = null)}
+    />
+  {/if}
+
+  {#if rollbackDialog}
+    <ConfirmDialog
+      title={t('update.dialog_rollback_title', { name: rollbackDialog.name })}
+      text={t('update.dialog_rollback_versions', {
+        name: rollbackDialog.name,
+        current: rollbackDialog.current_version ?? '',
+        restore: rollbackDialog.restore_version ?? '',
+      })}
+      confirmLabel={t('update.dialog_rollback_confirm')}
+      onconfirm={() => {
+        const item = rollbackDialog;
+        rollbackDialog = null;
+        rollback(item);
+      }}
+      oncancel={() => (rollbackDialog = null)}
     />
   {/if}
 {/if}
