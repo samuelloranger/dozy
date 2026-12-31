@@ -249,26 +249,23 @@
     </dl>
   {/snippet}
 
-  {#snippet nightBlind()}
-    <div class="cols">
-      <Night night={data.night} />
-      <section class="card">
-        <header><h2>{t('home.blind_heading')}</h2><span>{t('home.blind_note')}</span></header>
-        {#if data.blind.first.length === 0}
-          <p>{t('home.blind_empty')}</p>
-        {:else}
-          <dl class="kv">
-            {#each data.blind.first as item (item.name)}
-              <div>
-                <dt>{item.name}</dt>
-                <dd><span class="pill warn">{blindLabel(item)}</span></dd>
-              </div>
-            {/each}
-          </dl>
-          <p class="more"><Link href="/services?tab=blind" class="btn">{t('home.blind_view_all', { count: data.blind.total })}</Link></p>
-        {/if}
-      </section>
-    </div>
+  {#snippet blindCard()}
+    <section class="card">
+      <header><h2>{t('home.blind_heading')}</h2><span>{t('home.blind_note')}</span></header>
+      {#if data.blind.first.length === 0}
+        <p>{t('home.blind_empty')}</p>
+      {:else}
+        <dl class="kv">
+          {#each data.blind.first as item (item.name)}
+            <div>
+              <dt>{item.name}</dt>
+              <dd><span class="pill warn">{blindLabel(item)}</span></dd>
+            </div>
+          {/each}
+        </dl>
+        <p class="more"><Link href="/services?tab=blind" class="btn">{t('home.blind_view_all', { count: data.blind.total })}</Link></p>
+      {/if}
+    </section>
   {/snippet}
 
   {#snippet verdictsCard()}
@@ -286,20 +283,19 @@
   {/snippet}
 
   {#if attentionCount === 0}
-    <!-- Nothing to decide: one calm card, the rest behind a disclosure.
-         Scheduled updates stay visible: Dozy will act on its own. -->
+    <!-- Nothing to decide: a one-line status strip, then the night graph —
+         the one thing that tells the story — first. The rest behind a disclosure. -->
     <div class="stack">
-      <section class="card all-clear">
+      <div class="status-strip">
         <span class="all-clear-mark" aria-hidden="true"><Icon name="check" /></span>
-        <h2>{t('home.all_clear_title')}</h2>
-        <p>{t('home.all_clear_body')}</p>
-        {#if data.blind.total > 0}
-          <p class="note">
-            {t('home.all_clear_blind', { count: data.blind.total })}
-            <Link href="/services?tab=blind">{t('home.blind_view_all', { count: data.blind.total })}</Link>
-          </p>
-        {/if}
-      </section>
+        <p>
+          <b>{t('home.all_clear_title')}</b> · {t('home.all_clear_body')}
+          {#if data.blind.total > 0}
+            <Link href="/services?tab=blind" class="blind-link">{t('home.all_clear_blind', { count: data.blind.total })}</Link>
+          {/if}
+        </p>
+      </div>
+      <Night night={data.night} />
       {@render scheduledCard()}
       {#if data.recent.items.length > 0}
         <section class="card">
@@ -314,21 +310,21 @@
           {@render deploysCard()}
           {@render verdictsCard()}
           {@render kpisBlock()}
-          {@render nightBlind()}
+          {@render blindCard()}
         </div>
       </details>
     </div>
   {:else}
-    <!-- Decisions first, verdicts next; KPIs and the night no longer push
-         them below the fold on mobile. -->
+    <!-- Decisions first, the night graph right after, then the rest. -->
     <div class="stack">
       {@render attentionCard()}
+      <Night night={data.night} />
       {@render pinsCard()}
       {@render scheduledCard()}
       {@render deploysCard()}
       {@render verdictsCard()}
       {@render kpisBlock()}
-      {@render nightBlind()}
+      {@render blindCard()}
     </div>
   {/if}
   {#if rollbackDialog}
