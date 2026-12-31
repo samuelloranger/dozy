@@ -251,6 +251,7 @@ strings! {
     err_unknown_risk: "unknown_risk must be ask, stateful or never", "unknown_risk doit être ask, stateful ou never";
     err_risk_threshold: "risk_threshold must be a number from 1 to 100", "risk_threshold doit être un nombre de 1 à 100";
     err_verification_window: "verification_window must be between 1m and 24h", "verification_window doit être entre 1m et 24h";
+    err_planner_max_batch: "planner_max_batch must be a number from 1 to 50", "planner_max_batch doit être un nombre de 1 à 50";
     err_verification_log_errors: "verification_log_errors must be a number from 1 to 1000", "verification_log_errors doit être un nombre de 1 à 1000";
     err_backup_dir_missing: "a service declares `backup` but `backup_dir` is not set", "un service déclare `backup` mais `backup_dir` n’est pas réglé";
     err_checkpoints: "checkpoints must be a non-empty increasing list", "checkpoints doit être une liste croissante non vide";

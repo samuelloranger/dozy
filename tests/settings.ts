@@ -118,6 +118,13 @@ try {
     const saved = await risk("75", "ask");
     const after = (await read()).updates;
     check("the risk threshold and unknown behaviour are saved", saved.status === 200 && after.risk_threshold === "75" && after.unknown_risk === "ask", after);
+    const planner = (planner_max_batch: string, planner_window: string) =>
+      post("/api/settings/updates", { update_at: "", digest_at: "08:15", default_lane: "ask", min_age: "0s", auto_rollback: "no", planner_enabled: "yes", planner_max_batch, planner_window });
+    const plannerSaved = await planner("5", "4:30");
+    const plannerAfter = (await read()).updates;
+    check("planner settings are saved", plannerSaved.status === 200 && plannerAfter.planner_enabled === "yes" && plannerAfter.planner_max_batch === "5" && plannerAfter.planner_window === "04:30", plannerAfter);
+    const plannerBad = await Promise.all([planner("0", ""), planner("51", ""), planner("5", "25:00")]);
+    check("planner settings out of range are refused", plannerBad.every((r) => r.status === 422), plannerBad.map((r) => r.status));
     const bad = await Promise.all([risk("0", "ask"), risk("abc", "ask"), risk("60", "sometimes")]);
     check("a threshold or behaviour out of range is refused", bad.every((r) => r.status === 422), bad.map((r) => r.status));
     check("saves sent together all survive", settings.general.webhooks.length === hooks.length, settings.general.webhooks);

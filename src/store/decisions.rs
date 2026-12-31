@@ -33,6 +33,8 @@ pub mod action {
     pub const SNOOZE: &str = "snooze";
     pub const UNSNOOZE: &str = "unsnooze";
     pub const VERIFICATION: &str = "verification";
+    /// Planner batch approved for a window, cancelled, or a step dropped (#18).
+    pub const PLAN: &str = "plan";
     pub const PIN: &str = "pin";
     pub const UNPIN: &str = "unpin";
 }

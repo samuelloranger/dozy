@@ -37,6 +37,10 @@ not manage stacks, offer an interactive terminal, or operate across hosts.
 - **Applies updates carefully.** Choose automatic, approval-required, or excluded update lanes.
   Major versions, a risk score at or above your threshold (60 by default), unknown risk on a
   service with data, immature images, and missing backups can hold an update for review.
+- **Plans the batch.** Safe waiting updates are proposed as one operation, ordered by
+  Compose dependencies, with the risky ones left out and named, and a maintenance
+  window suggested from when you actually apply. Approving runs each step through
+  the same guards; a failure stops the batch and offers rollback.
 - **Checks the result over time.** A short post-update verification window (10 minutes by
   default) records a deterministic healthy / degraded / failed verdict with evidence —
   container health, restarts, HTTP probe, log-error spike — then configurable checkpoints

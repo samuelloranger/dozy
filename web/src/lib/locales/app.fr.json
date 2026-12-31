@@ -251,5 +251,12 @@
   "settings.verification.services": "Retour automatique, par service",
   "settings.verification.servicesNote": "Désactivé par défaut pour chaque service. Activé, une vérification dégradée ou en échec fait revenir ce service tout seul — services sans état seulement, jamais la voie « jamais », seulement les mises à jour appliquées par Dozy.",
   "settings.verification.servicesEmpty": "Aucun service vu pour l’instant. Les services apparaissent ici dès que Dozy les surveille.",
-  "settings.verification.stateful": "Avec données : jamais automatique"
+  "settings.verification.stateful": "Avec données : jamais automatique",
+  "settings.planner.title": "Planificateur intelligent",
+  "settings.planner.note": "Propose sur l’accueil un lot ordonné des mises à jour en attente jugées sûres, avec une fenêtre de maintenance suggérée d’après tes heures d’application et de report. Un plan est une proposition : rien ne s’applique sans ton approbation, et les mises à jour risquées, majeures, avec données, épinglées ou en voie « jamais » restent de côté.",
+  "settings.planner.enabled": "Proposer des lots",
+  "settings.planner.maxBatch": "Maximum de mises à jour par lot",
+  "settings.planner.maxBatchNote": "Entre 1 et 50. Les autres attendent le prochain plan, avec la raison nommée.",
+  "settings.planner.window": "Fenêtre préférée",
+  "settings.planner.windowNote": "Laisse vide pour que Dozy en suggère une d’après tes habitudes. Tu peux toujours la modifier sur l’accueil pour chaque lot."
 }

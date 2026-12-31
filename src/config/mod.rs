@@ -79,6 +79,16 @@ pub struct Config {
     /// How long a new image must have been seen before Dozy applies it by itself.
     #[serde(default = "default_min_age")]
     pub min_age: String,
+    /// The smart planner (#18) proposes an ordered safe batch on Home.
+    /// Settings page only, like the verification settings.
+    #[serde(default = "default_true")]
+    pub planner_enabled: bool,
+    /// Most updates one proposed batch may contain.
+    #[serde(default = "default_planner_max_batch")]
+    pub planner_max_batch: i64,
+    /// Preferred maintenance window (`HH:MM`). Absent: suggested from the
+    /// times the owner actually applies and snoozes updates.
+    pub planner_window: Option<String>,
     /// Notes risk score (0-100) at or above which an auto update waits (#17).
     #[serde(default = "default_risk_threshold")]
     pub risk_threshold: i64,
@@ -107,6 +117,7 @@ fn default_verification_window() -> String { "10m".into() }
 fn default_verification_log_errors() -> i64 { 10 }
 fn default_min_age() -> String { "0s".into() }
 fn default_risk_threshold() -> i64 { 60 }
+fn default_planner_max_batch() -> i64 { 10 }
 fn default_backup_age() -> String { "24h".into() }
 fn default_data_dir() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -240,6 +251,7 @@ impl Config {
         config.update_at = config.update_at.filter(|v| !v.is_empty());
         config.public_url = config.public_url.filter(|v| !v.is_empty());
         config.heartbeat_url = config.heartbeat_url.filter(|v| !v.is_empty());
+        config.planner_window = config.planner_window.filter(|v| !v.is_empty());
         config.backup_dir = config.backup_dir.filter(|v| !v.as_os_str().is_empty());
         // An empty token_file is the overlay's way of clearing a stored secret.
         for secret in [
@@ -272,6 +284,9 @@ impl Config {
             service.min_age = service.min_age.take().filter(|v| !v.is_empty());
         }
         config.language = normalize_language(&config.language);
+        if !(1..=50).contains(&config.planner_max_batch) {
+            bail!("{}", s().err_planner_max_batch);
+        }
         if !(1..=100).contains(&config.risk_threshold) {
             bail!("{}", s().err_risk_threshold);
         }
@@ -308,6 +323,9 @@ impl Config {
             bail!("{}", s().err_backup_dir_missing);
         }
         config.digest_at = clock(&config.digest_at).context("digest_at must be HH:MM")?;
+        if let Some(at) = &config.planner_window {
+            config.planner_window = Some(clock(at).context("planner_window must be HH:MM")?);
+        }
         Ok(config)
     }
 

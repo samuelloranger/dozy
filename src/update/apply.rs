@@ -54,17 +54,23 @@ pub async fn waiting(app: &App, id: i64) -> Result<(Update, BTreeMap<String, Con
 /// The actor is journaled with the guards a human overrode; the auto lane
 /// passes every guard by construction, so its entries override none.
 pub async fn apply(app: &App, id: i64, actor: Actor) -> Result<()> {
-    apply_with(app, id, actor, false).await
+    apply_with(app, id, actor, false, None).await
+}
+
+/// Applies one step of an approved planner batch (#18): same path, same
+/// hard stops, the journal says the batch was approved.
+pub async fn apply_in_batch(app: &App, id: i64, actor: Actor) -> Result<()> {
+    apply_with(app, id, actor, false, Some("approved batch")).await
 }
 
 /// Applies a force-apply. The signed decision is already on the record, written when it was
 /// taken, so that no failure on the way can lose it: success adds nothing to it.
 pub async fn force(app: &App, id: i64, actor: Actor) -> Result<()> {
-    apply_with(app, id, actor, true).await
+    apply_with(app, id, actor, true, None).await
 }
 
-async fn apply_with(app: &App, id: i64, actor: Actor, signed: bool) -> Result<()> {
-    let result = apply_inner(app, id, &actor, signed).await;
+async fn apply_with(app: &App, id: i64, actor: Actor, signed: bool, batch_reason: Option<&str>) -> Result<()> {
+    let result = apply_inner(app, id, &actor, signed, batch_reason).await;
     if let Err(e) = &result {
         not_applied(app, id, actor, e)?;
     }
@@ -84,7 +90,7 @@ pub fn not_applied(app: &App, id: i64, actor: Actor, cause: &anyhow::Error) -> R
     Ok(())
 }
 
-async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<()> {
+async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool, batch_reason: Option<&str>) -> Result<()> {
     let _lock = lock(&app.config().data_dir).await?;
     let (u, containers) = preflight(app, id).await?;
     let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
@@ -146,7 +152,9 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool) -> Result<
     }
     app.store.start_watch(id, now())?;
     if !signed {
-        let reason = if actor.kind == "auto" {
+        let reason = if let Some(reason) = batch_reason {
+            reason
+        } else if actor.kind == "auto" {
             "auto lane"
         } else if u.status == "held" {
             // Applying clears the hold; the journal says so instead of a release round-trip.

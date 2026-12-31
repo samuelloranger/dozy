@@ -8,6 +8,7 @@ mod history;
 mod home;
 mod machine;
 mod night;
+mod planner;
 mod push;
 mod queries;
 mod security;
@@ -35,6 +36,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/update/{id}/snooze", post(detail::snooze))
         .route("/api/update/{id}/unsnooze", post(detail::unsnooze))
         .route("/api/update/{id}/{action}", post(detail::act))
+        .route("/api/plan", get(planner::plan))
+        .route("/api/plan/apply", post(planner::apply))
+        .route("/api/plan/schedule", post(planner::schedule))
+        .route("/api/plan/cancel", post(planner::cancel))
         .route("/api/check", post(check::check_all))
         .route("/api/services", get(services::services))
         .route("/api/service/{project}/{service}", get(service::service))
