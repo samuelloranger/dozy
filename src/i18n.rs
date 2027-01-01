@@ -259,6 +259,7 @@ strings! {
     err_verification_log_errors: "verification_log_errors must be a number from 1 to 1000", "verification_log_errors doit être un nombre de 1 à 1000";
     err_backup_dir_missing: "a service declares `backup` but `backup_dir` is not set", "un service déclare `backup` mais `backup_dir` n’est pas réglé";
     err_checkpoints: "checkpoints must be a non-empty increasing list", "checkpoints doit être une liste croissante non vide";
+    err_interval: "interval must be at least 1s", "interval doit être d’au moins 1s";
     err_listen_auth: "a non-loopback listen address requires both auth_header and proxy_secret", "une adresse d’écoute non-loopback exige auth_header et proxy_secret";
     err_model_required: "brain.toml: `model` is required", "brain.toml : `model` est requis";
     err_base_url_required: "brain.toml: `base_url` is required for the openai backend", "brain.toml : `base_url` est requis pour le backend openai";

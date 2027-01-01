@@ -140,15 +140,22 @@ pub fn normalize_language(value: &str) -> String {
 
 pub fn duration(text: &str) -> Result<Duration> {
     let text = text.trim();
-    let (number, unit) = text.split_at(text.len().saturating_sub(1));
+    // Split on the last character, not the last byte: a multibyte unit
+    // typed in Settings (`10é`) is a bad duration, not a panic.
+    let Some((number, unit)) = text.char_indices().last().map(|(at, _)| text.split_at(at)) else {
+        bail!("{}", fill(s().err_bad_duration, &[("text", text.to_string())]));
+    };
     let n: u64 = number.parse().with_context(|| fill(s().err_bad_duration, &[("text", text.to_string())]))?;
-    let seconds = match unit {
-        "s" => n,
-        "m" => n * 60,
-        "h" => n * 3600,
-        "d" => n * 86400,
+    let factor = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86400,
         _ => bail!("{}", fill(s().err_bad_duration_unit, &[("text", text.to_string())])),
     };
+    let seconds = n
+        .checked_mul(factor)
+        .with_context(|| fill(s().err_bad_duration, &[("text", text.to_string())]))?;
     Ok(Duration::from_secs(seconds))
 }
 
@@ -308,7 +315,11 @@ impl Config {
                 bail!("{}", s().err_probe_http);
             }
         }
-        duration(&config.interval)?;
+        // A zero interval would spin the observer against Docker in a
+        // busy loop; the cycle period has a floor like every other window.
+        if duration(&config.interval)?.as_secs() == 0 {
+            bail!("{}", s().err_interval);
+        }
         config.checkpoint_seconds()?;
         duration(&config.backup_max_age)?;
         if config.backup_command.as_ref().is_some_and(|c| c.is_empty()) {
@@ -542,6 +553,12 @@ mod tests {
         assert_eq!(duration("10m").unwrap().as_secs(), 600);
         assert!(duration("10").is_err());
         assert!(duration("").is_err());
+        // A multibyte unit is refused, never a panic on a char boundary.
+        assert!(duration("10é").is_err());
+        assert!(duration("é").is_err());
+        // Absurd magnitudes overflow into an error, not a wrap or a panic.
+        assert!(duration("999999999999999999d").is_err());
+        assert_eq!(duration("0s").unwrap().as_secs(), 0);
     }
 
     #[test]
