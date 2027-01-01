@@ -6,7 +6,6 @@
   import ErrorBox from '../lib/ErrorBox.svelte';
   import Loading from '../lib/Loading.svelte';
   import Night from '../lib/Night.svelte';
-  import Planner from '../lib/Planner.svelte';
   import DeployTable from '../lib/DeployTable.svelte';
   import UpdateTable from '../lib/UpdateTable.svelte';
   import Icon from '../lib/Icon.svelte';
@@ -298,7 +297,6 @@
       </div>
       <Night night={data.night} />
       {@render scheduledCard()}
-      <Planner />
       {#if data.recent.items.length > 0}
         <section class="card">
           <header><h2>{t('home.recent_heading')}</h2></header>
@@ -321,7 +319,6 @@
     <div class="stack">
       {@render attentionCard()}
       <Night night={data.night} />
-      <Planner />
       {@render pinsCard()}
       {@render scheduledCard()}
       {@render deploysCard()}

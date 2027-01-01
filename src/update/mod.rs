@@ -11,11 +11,10 @@ mod defer;
 mod deploy;
 mod edit;
 mod manual;
-pub mod planner;
 mod recover;
 mod rules;
 
-pub use apply::{apply, apply_in_batch, force, not_applied, preflight, waiting};
+pub use apply::{apply, force, not_applied, preflight, waiting};
 pub use backup::{back_up_and_apply, back_up_and_force};
 pub use bump::bump;
 pub use check::{Mode, run};
