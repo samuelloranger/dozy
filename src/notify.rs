@@ -195,6 +195,16 @@ pub async fn batch_failed(app: &App, applied: usize, remaining: usize, error: &s
     send(app, s().notify_batch_failed_title, &message, 4, "/").await
 }
 
+/// The scheduled window arrived but revalidation dropped every step: the
+/// approval ran nothing, and the owner hears why instead of silence.
+pub async fn batch_dropped(app: &App, dropped: usize) -> Result<()> {
+    let message = fill(
+        s().notify_batch_dropped,
+        &[("dropped", dropped.to_string())],
+    );
+    send(app, s().notify_batch_dropped_title, &message, 4, "/").await
+}
+
 /// The backup job reported an error, yet left a recent dump of the service being updated.
 pub async fn backup_incomplete(app: &App, u: &Update) -> Result<()> {
     let message = fill(s().notify_backup_incomplete, &[("name", name(&u.key).to_string())]);

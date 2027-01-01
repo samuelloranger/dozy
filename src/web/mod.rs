@@ -40,6 +40,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/plan/apply", post(planner::apply))
         .route("/api/plan/schedule", post(planner::schedule))
         .route("/api/plan/cancel", post(planner::cancel))
+        .route("/api/plan/dismiss", post(planner::dismiss))
         .route("/api/check", post(check::check_all))
         .route("/api/services", get(services::services))
         .route("/api/service/{project}/{service}", get(service::service))

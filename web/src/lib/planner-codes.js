@@ -4,6 +4,7 @@ export const EXCLUSION_REASONS = [
   'excluded lane',
   'pinned',
   'snoozed',
+  'held',
   'not waiting',
   'scheduled',
   'not running',

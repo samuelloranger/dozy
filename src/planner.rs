@@ -82,7 +82,11 @@ fn exclusion_reasons(c: &Candidate, risk_threshold: i64) -> Vec<&'static str> {
     }
     if c.status == "snoozed" {
         reasons.push("snoozed");
-    } else if !matches!(c.status.as_str(), "pending" | "held") {
+    } else if c.status == "held" {
+        // A deliberate hold is the owner's decision: a batch approval must
+        // not lift it as a side effect. Releasing it stays its own action.
+        reasons.push("held");
+    } else if c.status != "pending" {
         reasons.push("not waiting");
     }
     if c.scheduled {
@@ -131,9 +135,46 @@ fn exclusion_reasons(c: &Candidate, risk_threshold: i64) -> Vec<&'static str> {
 /// `max_batch` of them, everything else excluded with its reasons. A
 /// candidate whose waiting dependency was excluded is excluded too, so the
 /// batch never updates an app ahead of the database update it waits on.
+/// One candidate per service key. `waiting()` can return several rows for
+/// the same service (an old snoozed or held row beside the newer pending
+/// one); the plan must speak about one of them, the live one: pending
+/// first, then held, then snoozed, the newest row within a status. The
+/// superseded rows are not proposed and not listed as excluded either —
+/// they are not a second decision about the service.
+fn dedupe(candidates: &[Candidate]) -> Vec<&Candidate> {
+    fn rank(status: &str) -> u8 {
+        match status {
+            "pending" => 0,
+            "held" => 1,
+            "snoozed" => 2,
+            _ => 3,
+        }
+    }
+    let mut kept: Vec<&Candidate> = Vec::new();
+    let mut position: HashMap<&str, usize> = HashMap::new();
+    for c in candidates {
+        match position.get(c.key.as_str()) {
+            None => {
+                position.insert(c.key.as_str(), kept.len());
+                kept.push(c);
+            }
+            Some(&index) => {
+                let current = kept[index];
+                if (rank(&c.status), std::cmp::Reverse(c.id))
+                    < (rank(&current.status), std::cmp::Reverse(current.id))
+                {
+                    kept[index] = c;
+                }
+            }
+        }
+    }
+    kept
+}
+
 pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) -> Plan {
+    let candidates = dedupe(candidates);
     let by_key: HashMap<&str, &Candidate> =
-        candidates.iter().map(|c| (c.key.as_str(), c)).collect();
+        candidates.iter().map(|c| (c.key.as_str(), *c)).collect();
     let mut reasons: BTreeMap<i64, Vec<&'static str>> = candidates
         .iter()
         .map(|c| (c.id, exclusion_reasons(c, risk_threshold)))
@@ -142,7 +183,7 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
     // Exclusion propagates to dependents, to a fixed point.
     loop {
         let mut changed = false;
-        for c in candidates {
+        for c in &candidates {
             if !reasons[&c.id].is_empty() {
                 continue;
             }
@@ -163,8 +204,13 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
 
     let admitted: Vec<&Candidate> = candidates
         .iter()
+        .copied()
         .filter(|c| reasons[&c.id].is_empty())
         .collect();
+    // Ordering speaks only about admitted candidates: a key lookup must
+    // never hand back an excluded row for an admitted service.
+    let admitted_by_key: HashMap<&str, &Candidate> =
+        admitted.iter().map(|c| (c.key.as_str(), *c)).collect();
     let admitted_keys: BTreeSet<&str> = admitted.iter().map(|c| c.key.as_str()).collect();
 
     // Kahn's algorithm, ties broken by key so the plan is stable.
@@ -190,7 +236,7 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
     let mut ordered: Vec<&Candidate> = Vec::new();
     while let Some(key) = ready.iter().next().copied() {
         ready.remove(key);
-        ordered.push(by_key[key]);
+        ordered.push(admitted_by_key[key]);
         for dependent in dependents.get(key).into_iter().flatten() {
             let degree = indegree.get_mut(dependent).unwrap();
             *degree -= 1;
@@ -232,7 +278,7 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
                 if !seen.insert(node) {
                     continue;
                 }
-                if let Some(dep) = by_key.get(node) {
+                if let Some(dep) = admitted_by_key.get(node) {
                     stack.extend(
                         dep.depends_on
                             .iter()
@@ -290,6 +336,7 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
 
     let excluded = candidates
         .iter()
+        .copied()
         .filter(|c| !reasons[&c.id].is_empty())
         .map(|c| Excluded {
             id: c.id,
@@ -370,6 +417,10 @@ pub fn suggest_window(
         }
     }
     let (_, hour) = best.expect("at least one apply");
+    // The evidence counts belong to the hour the applies happened in, even
+    // when rounding the median minute moves the suggestion to the next hour.
+    let applied_in_hour = applies.iter().filter(|(h, _)| *h == hour).count();
+    let snoozed_in_hour = snoozes.iter().filter(|(h, _)| *h == hour).count();
     let mut minutes: Vec<u32> = applies
         .iter()
         .filter(|(h, _)| *h == hour)
@@ -387,8 +438,45 @@ pub fn suggest_window(
     Window {
         at: format!("{hour:02}:{minute:02}"),
         source: "history",
-        applies: applies.iter().filter(|(h, _)| *h == hour).count(),
-        snoozes: snoozes.iter().filter(|(h, _)| *h == hour).count(),
+        applies: applied_in_hour,
+        snoozes: snoozed_in_hour,
+    }
+}
+
+/// Compose dependencies per project, cached while the waiting set is
+/// unchanged: Home refetches the plan on every refresh tick, and each
+/// uncached proposal shells out to `docker compose config` per project.
+/// Only successful reads are cached, so a project whose compose files
+/// could not be read is retried on the next proposal instead of staying
+/// unreadable until the waiting set moves.
+#[derive(Debug, Default)]
+pub struct DependencyCache {
+    signature: Vec<(i64, String)>,
+    dependencies: HashMap<String, HashMap<String, Vec<String>>>,
+}
+
+impl DependencyCache {
+    /// The cached map for exactly this waiting set, if it was stored for it.
+    pub fn get(
+        &self,
+        waiting: &[(i64, String)],
+    ) -> Option<HashMap<String, HashMap<String, Vec<String>>>> {
+        (self.signature == waiting).then(|| self.dependencies.clone())
+    }
+
+    /// Stores reads for a waiting set. A different set replaces the cache
+    /// whole; the same set merges, so a retried project joins the others.
+    pub fn store(
+        &mut self,
+        waiting: &[(i64, String)],
+        dependencies: HashMap<String, HashMap<String, Vec<String>>>,
+    ) {
+        if self.signature != waiting {
+            self.signature = waiting.to_vec();
+            self.dependencies = dependencies;
+        } else {
+            self.dependencies.extend(dependencies);
+        }
     }
 }
 
@@ -604,9 +692,91 @@ mod tests {
         let empty = suggest_window(None, &[], &[], Some("06:00"));
         assert_eq!((empty.at.as_str(), empty.source), ("06:00", "default"));
         assert_eq!(suggest_window(None, &[], &[], None).at, "03:00");
-        // Rounding past :52 advances the hour instead of wrapping to :00.
-        let late = suggest_window(None, &[(21, 53), (21, 55)], &[], None);
+        // Rounding past :52 advances the hour instead of wrapping to :00,
+        // and the evidence counts stay with the hour the applies happened in.
+        let late = suggest_window(None, &[(21, 53), (21, 55)], &[(21, 5)], None);
         assert_eq!(late.at, "22:00");
+        assert_eq!(late.applies, 2);
+        assert_eq!(late.snoozes, 1);
+    }
+
+    #[test]
+    fn duplicate_rows_for_one_service_propose_the_live_one() {
+        // An old snoozed row beside the newer pending one, in both orders:
+        // the pending row is proposed, the snoozed one is not listed at all.
+        let mut snoozed = candidate(1, "shop/db");
+        snoozed.status = "snoozed".into();
+        let pending = candidate(2, "shop/db");
+        for rows in [
+            vec![snoozed.clone(), pending.clone()],
+            vec![pending.clone(), snoozed.clone()],
+        ] {
+            let plan = build(&rows, 10, 60);
+            assert_eq!(plan.batch.len(), 1);
+            assert_eq!(plan.batch[0].id, 2);
+            assert!(plan.excluded.is_empty());
+        }
+        // Within one status the newest row wins.
+        let plan = build(&[candidate(3, "a/x"), candidate(4, "a/x")], 10, 60);
+        assert_eq!(plan.batch[0].id, 4);
+        // A dependent of a duplicated service follows the admitted row, and
+        // ordering never hands back the excluded row's id.
+        let mut app = candidate(5, "shop/app");
+        app.depends_on = vec!["shop/db".into()];
+        let plan = build(&[app, pending, snoozed], 10, 60);
+        let ids: Vec<i64> = plan.batch.iter().map(|s| s.id).collect();
+        assert_eq!(ids, [2, 5]);
+        assert!(plan.excluded.is_empty());
+        // A held row beside a pending one does not block the pending update.
+        let mut held = candidate(6, "a/y");
+        held.status = "held".into();
+        let plan = build(&[held, candidate(7, "a/y")], 10, 60);
+        assert_eq!(plan.batch[0].id, 7);
+    }
+
+    #[test]
+    fn a_held_update_is_never_admitted_to_the_batch() {
+        let mut held = candidate(1, "a/held");
+        held.status = "held".into();
+        let mut app = candidate(2, "a/app");
+        app.depends_on = vec!["a/held".into()];
+        let plan = build(&[held, app], 10, 60);
+        assert!(plan.batch.is_empty());
+        let reasons = |id: i64| {
+            plan.excluded
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .reasons
+                .clone()
+        };
+        assert_eq!(reasons(1), ["held"]);
+        assert_eq!(reasons(2), ["dependency excluded"]);
+    }
+
+    #[test]
+    fn the_dependency_cache_follows_the_waiting_set() {
+        let waiting = vec![(1, "shop/db".to_string()), (2, "shop/app".to_string())];
+        let deps = HashMap::from([(
+            "shop".to_string(),
+            HashMap::from([("app".to_string(), vec!["db".to_string()])]),
+        )]);
+        let mut cache = DependencyCache::default();
+        assert!(cache.get(&waiting).is_none());
+        cache.store(&waiting, deps.clone());
+        assert_eq!(cache.get(&waiting), Some(deps));
+        // A changed waiting set invalidates; storing for it replaces whole.
+        let changed = vec![(1, "shop/db".to_string())];
+        assert!(cache.get(&changed).is_none());
+        cache.store(&changed, HashMap::new());
+        assert_eq!(cache.get(&changed), Some(HashMap::new()));
+        assert!(cache.get(&waiting).is_none());
+        // Same set merges: a retried project joins without dropping others.
+        cache.store(
+            &changed,
+            HashMap::from([("shop".to_string(), HashMap::new())]),
+        );
+        assert_eq!(cache.get(&changed).unwrap().len(), 1);
     }
 
     #[tokio::test]

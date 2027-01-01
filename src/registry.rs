@@ -114,6 +114,67 @@ pub async fn digest(http: &reqwest::Client, reference: &Reference) -> Result<Str
     Ok(digest.context("registry gave no digest")?.to_string())
 }
 
+async fn head_digest(http: &reqwest::Client, reference: &Reference, tag: &str) -> Result<Option<String>> {
+    let url = format!("{}/manifests/{tag}", base(reference));
+    let response = send(http, reqwest::Method::HEAD, &url, reference).await?;
+    if !response.status().is_success() {
+        return Ok(None);
+    }
+    let digest = response.headers().get("docker-content-digest").and_then(|v| v.to_str().ok());
+    Ok(digest.map(String::from))
+}
+
+/// Numeric tags that could name the build behind `current`, most specific first. A major-only
+/// tag (`2`, `18-alpine`) only considers the same major and suffix; `latest` accepts any
+/// full numeric version.
+fn version_candidates(current: &str, tags: &[String]) -> Vec<String> {
+    let mine = Version::parse(current);
+    let mut found: Vec<(Version, String)> = tags
+        .iter()
+        .filter_map(|tag| Some((Version::parse(tag)?, tag.clone())))
+        .filter(|(v, _)| {
+            if v.numbers.len() < 2 {
+                return false;
+            }
+            match &mine {
+                Some(mine) => {
+                    v.v_prefix == mine.v_prefix
+                        && v.suffix == mine.suffix
+                        && v.numbers[0] == mine.numbers[0]
+                        && v.numbers.len() >= mine.numbers.len()
+                }
+                None => v.suffix.is_empty(),
+            }
+        })
+        .collect();
+    found.sort_by(|a, b| {
+        b.0.numbers.cmp(&a.0.numbers).then_with(|| a.0.v_prefix.cmp(&b.0.v_prefix)).then_with(|| a.1.cmp(&b.1))
+    });
+    found.into_iter().map(|(_, tag)| tag).collect()
+}
+
+/// The most specific version tag pointing at `digest`, for images that publish no OCI version
+/// label and only a major tag such as `:2` (uptime-kuma, postgres…).
+pub async fn version_for_digest(
+    http: &reqwest::Client,
+    reference: &Reference,
+    digest: &str,
+) -> Result<Option<String>> {
+    let candidates = version_candidates(&reference.tag, &tags(http, reference).await?);
+    // shortcut: 80 tags, newest first; an image hundreds of versions behind may stay unversioned.
+    const MAX_TAGS: usize = 80;
+    const BATCH: usize = 8;
+    for chunk in candidates[..candidates.len().min(MAX_TAGS)].chunks(BATCH) {
+        let results = futures_util::future::join_all(chunk.iter().map(|tag| head_digest(http, reference, tag))).await;
+        for (tag, result) in chunk.iter().zip(results) {
+            if result?.as_deref() == Some(digest) {
+                return Ok(Some(tag.clone()));
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub async fn tags(http: &reqwest::Client, reference: &Reference) -> Result<Vec<String>> {
     let mut url = format!("{}/tags/list?n=1000", base(reference));
     let mut all = Vec::new();
@@ -175,6 +236,20 @@ mod tests {
         assert_eq!((r.host.as_str(), r.repository.as_str(), r.tag.as_str()), ("localhost:5000", "a/b", "1.2"));
         assert_eq!(parse("docker.io/o/r:v1").unwrap().repository, "o/r");
         assert!(parse("o/r@sha256:abc").is_none());
+    }
+
+    #[test]
+    fn a_major_only_tag_looks_for_full_versions_of_that_major() {
+        let tags: Vec<String> = ["2", "2.5.14", "2.5.13", "2.5.14-beta", "3.0.0", "v2.5.14", "latest", "1.10.0"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(version_candidates("2", &tags), ["2.5.14", "2.5.13"]);
+        let alpine: Vec<String> = ["18.7-alpine", "18.8-alpine", "19.0-alpine", "18.7"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(version_candidates("18-alpine", &alpine), ["18.8-alpine", "18.7-alpine"]);
+        assert_eq!(version_candidates("v2", &tags), ["v2.5.14"]);
+        assert_eq!(version_candidates("latest", &tags).first().map(String::as_str), Some("3.0.0"));
     }
 
     #[test]

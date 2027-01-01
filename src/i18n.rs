@@ -96,6 +96,8 @@ strings! {
     notify_rollback_recommended: "Rollback is recommended: open Dozy and roll back in one click from Home or this update's page.", "Retour en arrière recommandé : ouvre Dozy et reviens en un clic depuis l’accueil ou la page de cette mise à jour.";
     notify_batch_failed_title: "Dozy: a batch stopped", "Dozy : un lot s’est arrêté";
     notify_batch_failed: "The approved batch applied {applied} updates, then the next step failed: {error}. {remaining} never ran; rollbacks are on Home.", "Le lot approuvé a appliqué {applied} mises à jour, puis l’étape suivante a échoué : {error}. {remaining} n’ont jamais roulé ; les retours arrière sont sur l’accueil.";
+    notify_batch_dropped_title: "Dozy: a batch ran nothing", "Dozy : un lot n’a rien appliqué";
+    notify_batch_dropped: "The approved batch reached its window, but rechecking dropped all {dropped} steps: the plan had moved on, so nothing ran. The outcome is on Home.", "Le lot approuvé a atteint sa fenêtre, mais la revérification a retiré les {dropped} étapes : le plan avait changé, rien n’a roulé. Le résultat est sur l’accueil.";
     notify_verification_degraded_title: "Dozy: an update looks degraded", "Dozy : une mise à jour semble dégradée";
     notify_verification_degraded: "{name} {version} : {reason}.", "{name} {version} : {reason}.";
     notify_backup_incomplete_title: "Dozy: incomplete backup", "Dozy : sauvegarde incomplète";

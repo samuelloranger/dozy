@@ -107,7 +107,7 @@ command then fails.
 With several updates waiting, Home proposes a **batch**: the safe ones grouped as one
 operation, ordered by Compose `depends_on` so a database runs before the app that uses
 it. Major bumps, high or unknown risk, stateful services, pinned services, the `never`
-lane, snoozed or already-scheduled updates and anything crossing another guard stay
+lane, snoozed, kept-on-hold or already-scheduled updates and anything crossing another guard stay
 out, each with its reason named; a service whose waiting dependency was left out waits
 too. The plan shows the order, what restarts with each step, whether a backup is
 needed, and the version each step can roll back to, before anything runs.
@@ -116,10 +116,14 @@ The **maintenance window** is suggested from when you actually apply updates, mi
 the hours you snooze them away; a preferred window can be set in Settings → Updates,
 and either way you can edit it on Home for each batch. Approving for the window
 journals one decision per update; when the window arrives each step is revalidated
-against a fresh plan and dropped (journaled) if it is no longer proposed. Applying
+against a fresh plan and dropped (journaled) if it is no longer proposed — if every
+step is dropped, that outcome is kept on Home and notified instead of vanishing.
+Applying now starts the batch in the background: the page polls for progress and
+the outcome, so closing or refreshing it cannot cancel the batch halfway. Applying
 now or at the window runs the ordinary apply path step by step — same approvals,
 same hard stops (auth, fresh backup, `never` lane, pin) — and a failed step stops
-the batch, leaves the rest unrun, and offers rollback for what landed. The planner
+the batch, leaves the rest unrun, and offers rollback for what landed. The outcome
+(success, failure, dropped steps) stays on Home until you dismiss it. The planner
 is deterministic and works with no AI connected; the summarizer is never consulted
 to admit or reorder a step. Turn it off, cap the batch size, or set the preferred
 window in Settings → Updates.

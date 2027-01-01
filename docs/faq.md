@@ -73,9 +73,11 @@ window. Stateful services are always yours to roll back deliberately, with your 
 The smart planner groups the waiting updates that are safe to run together, ordered
 by Compose dependencies, and names why the rest were left out (major, risky,
 stateful, pinned, `never` lane…). It suggests a maintenance window from when you
-usually apply updates. Nothing runs without your approval: apply the batch now, or
-approve it for the window and each step is rechecked before it runs. A failed step
-stops the batch and offers rollback. Settings → Updates turns it off, caps its
+usually apply updates. Nothing runs without your approval: apply the batch now
+(it runs in the background; Home follows it to the outcome), or approve it for the
+window and each step is rechecked before it runs. Updates you kept on hold are
+never swept into a batch. A failed step stops the batch and offers rollback; the
+outcome stays on Home until you dismiss it. Settings → Updates turns it off, caps its
 size, or pins the preferred window.
 
 ## Does Dozy need AI?

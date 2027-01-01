@@ -57,6 +57,7 @@ async fn plan_json(app: &App) -> anyhow::Result<Value> {
                 "failed": outcome.failed,
                 "error": outcome.error,
                 "remaining": outcome.remaining,
+                "dropped": outcome.dropped,
                 "rollback": rollback,
             })
         }
@@ -78,6 +79,7 @@ async fn plan_json(app: &App) -> anyhow::Result<Value> {
             "snoozes": proposal.window.snoozes,
         },
         "scheduled": proposal.scheduled.as_ref().map(|s| json!({ "ids": s.ids, "at": s.at })),
+        "running": proposal.running,
         "last_outcome": outcome,
     }))
 }
@@ -97,7 +99,7 @@ pub(super) struct ApproveBody {
 }
 
 fn refused_plan(e: &anyhow::Error) -> axum::response::Response {
-    let status = if e.to_string() == "plan changed" {
+    let status = if matches!(e.to_string().as_str(), "plan changed" | "batch already running") {
         StatusCode::CONFLICT
     } else {
         StatusCode::UNPROCESSABLE_ENTITY
@@ -105,8 +107,11 @@ fn refused_plan(e: &anyhow::Error) -> axum::response::Response {
     error(status, &format!("{e:#}"))
 }
 
-/// POST /api/plan/apply {ids} — approve and run now, stopping at the first
-/// failure. The outcome (and its rollback offer) comes back with the plan.
+/// POST /api/plan/apply {ids} — approve and start now, stopping at the
+/// first failure. Refusals (a stale plan, a batch already running) answer
+/// here; the batch runs in the background and the page polls /api/plan for
+/// the running steps and then the outcome, so a proxy timeout or a refresh
+/// cannot cancel it halfway.
 pub(super) async fn apply(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -116,8 +121,8 @@ pub(super) async fn apply(
         return Ok(no);
     }
     let ids = body.map(|Json(b)| b.ids).unwrap_or_default();
-    match planner::apply_batch(&app, &ids, actor(&app, &headers)).await {
-        Ok(_) => reply(&app, plan_json(&app).await?),
+    match planner::start_batch(app.clone(), &ids, actor(&app, &headers)).await {
+        Ok(()) => Ok(StatusCode::ACCEPTED.into_response()),
         Err(e) => Ok(refused_plan(&e)),
     }
 }
@@ -149,6 +154,16 @@ pub(super) async fn cancel(State(app): State<Arc<App>>, headers: HeaderMap) -> R
     if let Some(no) = refused(&headers) {
         return Ok(no);
     }
-    planner::cancel(&app, actor(&app, &headers))?;
+    planner::cancel(&app, actor(&app, &headers)).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// POST /api/plan/dismiss — the owner has seen the last outcome and dealt
+/// with its rollback offers: clear it from the card.
+pub(super) async fn dismiss(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
+    if let Some(no) = refused(&headers) {
+        return Ok(no);
+    }
+    planner::dismiss_outcome(&app)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
