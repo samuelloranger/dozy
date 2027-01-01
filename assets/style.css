@@ -320,3 +320,49 @@ td .pill + .pill{margin-left:6px}
 .risk-reasons{margin:0 0 12px;padding-left:20px;display:grid;gap:4px}
 .risk-card blockquote{margin:0 0 8px}
 .need .pill + .pill{margin-left:6px}
+
+/* Smart planner (#18): the batch reads like Needs a look, ordered rows,
+   quiet metadata, window and actions in one footer. */
+.planner-scheduled{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:14px 16px;background:var(--pos-bg);color:var(--pos-ink);border-radius:8px;margin-bottom:8px}
+.planner-scheduled p{font-weight:500}
+.planner-alert{margin:0 0 4px}
+.planner-running{padding:14px 16px;background:var(--neu-bg);color:var(--neu-ink);border-radius:8px;margin-bottom:8px;font-weight:500}
+.planner-outcome{padding:10px 14px;border-radius:8px;margin-bottom:8px}
+.planner-outcome-ok{background:var(--pos-bg);color:var(--pos-ink)}
+.planner-outcome-dropped{background:var(--warn-bg);color:var(--warn-ink)}
+.planner-outcome-foot{display:flex;justify-content:flex-end;margin-bottom:4px}
+.planner-rollback h3{margin-top:0}
+.planner-steps{list-style:none}
+.planner-step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;align-items:start;padding:16px 0;border-top:1px solid var(--rule)}
+.planner-step:first-child{border-top:0;padding-top:4px}
+.planner-order{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--raised);border:1px solid var(--border);color:var(--muted);font-size:13px;font-weight:600;margin-top:1px}
+.planner-badges{display:flex;flex-wrap:wrap;gap:6px}
+.planner-step h3{font-size:16px;font-weight:600}
+.planner-badges + h3,.planner-step-main > .pill + h3{margin-top:6px}
+.planner-step h3 a{color:inherit;text-decoration:none}
+.planner-step h3 a:hover{text-decoration:underline;text-underline-offset:2px}
+.planner-meta{display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted);margin-top:2px}
+.planner-meta span + span::before{content:"·";margin-right:8px;color:var(--control)}
+.planner-foot{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px;border-top:1px solid var(--rule);padding-top:16px;margin-top:4px}
+.planner-window{display:grid;gap:6px;min-width:0}
+.planner-window label{font-weight:500}
+.planner-window-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.planner-window input{height:40px;width:140px;padding:0 10px;border:1px solid var(--control);border-radius:6px;background:var(--surface);color:var(--text);font:inherit}
+.planner-window .note{max-width:46ch}
+.planner-foot .btns{padding-bottom:1px}
+.planner-excluded{border-top:1px solid var(--rule);margin-top:16px}
+.planner-excluded summary{cursor:pointer;color:var(--accent);font-weight:500;display:flex;align-items:center;min-height:44px}
+.planner-excluded ul{list-style:none;padding-bottom:4px}
+.planner-excluded li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 24px;padding:10px 0;border-top:1px solid var(--rule)}
+.planner-excluded li a{color:inherit;font-weight:500;text-decoration:none}
+.planner-excluded li a:hover{text-decoration:underline;text-underline-offset:2px}
+.planner-excluded li span{color:var(--muted);text-align:right}
+@media (max-width:700px){
+  .planner-step{padding:12px 0;gap:10px}
+  .planner-foot{display:grid}
+  .planner-window input{height:44px;font-size:16px}
+  .planner-foot .btns .btn{flex:1}
+  .planner-excluded li span{text-align:left}
+  .planner-meta{display:grid;gap:0}
+  .planner-meta span + span::before{content:none}
+}
