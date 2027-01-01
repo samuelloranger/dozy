@@ -94,6 +94,10 @@ strings! {
     notify_not_undone_page: "Nothing was undone: \"Back to the previous version\" is on the page.", "Rien n’a été annulé : « Revenir à la version précédente » est sur la page.";
     notify_not_undone_gone: "Nothing was undone, and the previous image is gone.", "Rien n’a été annulé, et l’ancienne image n’est plus là.";
     notify_rollback_recommended: "Rollback is recommended: open Dozy and roll back in one click from Home or this update's page.", "Retour en arrière recommandé : ouvre Dozy et reviens en un clic depuis l’accueil ou la page de cette mise à jour.";
+    notify_batch_failed_title: "Dozy: a batch stopped", "Dozy : un lot s’est arrêté";
+    notify_batch_failed: "The approved batch applied {applied} updates, then the next step failed: {error}. {remaining} never ran; rollbacks are on Home.", "Le lot approuvé a appliqué {applied} mises à jour, puis l’étape suivante a échoué : {error}. {remaining} n’ont jamais roulé ; les retours arrière sont sur l’accueil.";
+    notify_batch_dropped_title: "Dozy: a batch ran nothing", "Dozy : un lot n’a rien appliqué";
+    notify_batch_dropped: "The approved batch reached its window, but rechecking dropped all {dropped} steps: the plan had moved on, so nothing ran. The outcome is on Home.", "Le lot approuvé a atteint sa fenêtre, mais la revérification a retiré les {dropped} étapes : le plan avait changé, rien n’a roulé. Le résultat est sur l’accueil.";
     notify_verification_degraded_title: "Dozy: an update looks degraded", "Dozy : une mise à jour semble dégradée";
     notify_verification_degraded: "{name} {version} : {reason}.", "{name} {version} : {reason}.";
     notify_backup_incomplete_title: "Dozy: incomplete backup", "Dozy : sauvegarde incomplète";
@@ -251,6 +255,7 @@ strings! {
     err_unknown_risk: "unknown_risk must be ask, stateful or never", "unknown_risk doit être ask, stateful ou never";
     err_risk_threshold: "risk_threshold must be a number from 1 to 100", "risk_threshold doit être un nombre de 1 à 100";
     err_verification_window: "verification_window must be between 1m and 24h", "verification_window doit être entre 1m et 24h";
+    err_planner_max_batch: "planner_max_batch must be a number from 1 to 50", "planner_max_batch doit être un nombre de 1 à 50";
     err_verification_log_errors: "verification_log_errors must be a number from 1 to 1000", "verification_log_errors doit être un nombre de 1 à 1000";
     err_backup_dir_missing: "a service declares `backup` but `backup_dir` is not set", "un service déclare `backup` mais `backup_dir` n’est pas réglé";
     err_checkpoints: "checkpoints must be a non-empty increasing list", "checkpoints doit être une liste croissante non vide";

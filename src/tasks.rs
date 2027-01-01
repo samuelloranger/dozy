@@ -139,6 +139,17 @@ pub async fn serve(app: Arc<App>) -> Result<()> {
         }
     });
     tokio::spawn(update_daily(app.clone()));
+    // The planner's maintenance window (#18): an approved batch runs when
+    // its window arrives, revalidated step by step.
+    let planner = app.clone();
+    tokio::spawn(async move {
+        while !planner.stopping.load(Ordering::SeqCst) {
+            if let Err(e) = update::planner::run_due(&planner).await {
+                eprintln!("planner: {e:#}");
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+    });
     tokio::spawn(self_update_daily(app.clone()));
     let web = tokio::spawn(web::serve(app.clone()));
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

@@ -24,6 +24,15 @@ pub struct App {
     pub running: tokio::sync::Mutex<()>,
     /// One manual bump at a time: pulling and recording a tag is short and serialized.
     pub bumping: tokio::sync::Mutex<()>,
+    /// One planner batch at a time: a scheduled window and a manual approval never race.
+    /// Shared so a manual batch can claim it before answering, then run in the
+    /// background holding the claim.
+    pub batching: Arc<tokio::sync::Mutex<()>>,
+    /// The planner batch running right now, by update id; empty when none is.
+    /// Home polls it instead of holding the apply request open.
+    pub planner_running: std::sync::Mutex<Vec<i64>>,
+    /// Compose dependencies per project, kept while the waiting set is unchanged.
+    pub planner_deps: std::sync::Mutex<crate::planner::DependencyCache>,
     /// Checks started from the page that have not finished yet: a service key, or `*` for all.
     pub checking: std::sync::Mutex<HashSet<String>>,
     /// Updates waiting for their backup to finish, then being applied.
@@ -163,6 +172,9 @@ pub fn load(path: Option<PathBuf>) -> Result<App> {
         summarizing: Default::default(),
         running: Default::default(),
         bumping: Default::default(),
+        batching: Default::default(),
+        planner_running: Default::default(),
+        planner_deps: Default::default(),
         checking: Default::default(),
         backing_up: Default::default(),
         backup_run: Default::default(),

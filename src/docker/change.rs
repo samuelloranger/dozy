@@ -61,6 +61,13 @@ impl Project {
             .unwrap_or_default())
     }
 
+    /// What each service depends on, from the compose files (`depends_on`,
+    /// short or long form), for the planner's ordering (#18).
+    pub async fn dependencies(&self) -> Result<std::collections::HashMap<String, Vec<String>>> {
+        let config: Value = serde_json::from_str(&self.compose(&["config", "--format", "json"]).await?)?;
+        Ok(parse_dependencies(&config))
+    }
+
     /// The services this project builds on this machine.
     pub async fn built_services(&self) -> Result<std::collections::HashSet<String>> {
         let config: Value = serde_json::from_str(&self.compose(&["config", "--format", "json"]).await?)?;
@@ -94,4 +101,47 @@ pub async fn rename(from: &str, to: &str) -> Result<()> {
 /// Removes a hold, with the anonymous volumes its image declares. Nothing to remove is fine.
 pub async fn release(name: &str) {
     let _ = change(&["rm".into(), "-f".into(), "-v".into(), name.into()], 60).await;
+}
+
+/// `depends_on` as compose renders it: a list of names, or a map whose
+/// keys are the names (long form carries conditions beside them).
+fn parse_dependencies(config: &Value) -> std::collections::HashMap<String, Vec<String>> {
+    config["services"]
+        .as_object()
+        .map(|services| {
+            services
+                .iter()
+                .map(|(name, service)| {
+                    let depends = match &service["depends_on"] {
+                        Value::Array(items) => {
+                            items.iter().filter_map(|item| item.as_str().map(String::from)).collect()
+                        }
+                        Value::Object(map) => map.keys().cloned().collect(),
+                        _ => Vec::new(),
+                    };
+                    (name.clone(), depends)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn dependencies_read_both_compose_forms() {
+        let config = json!({"services": {
+            "app": {"depends_on": ["db", "cache"]},
+            "worker": {"depends_on": {"db": {"condition": "service_healthy"}}},
+            "db": {}
+        }});
+        let deps = parse_dependencies(&config);
+        assert_eq!(deps["app"], ["db", "cache"]);
+        assert_eq!(deps["worker"], ["db"]);
+        assert!(deps["db"].is_empty());
+        assert!(parse_dependencies(&json!({})).is_empty());
+    }
 }

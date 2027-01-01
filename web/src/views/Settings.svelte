@@ -107,6 +107,9 @@
         verification_logs: json.updates.verification_logs ?? 'yes',
         // Copied: the toggles edit these rows, and discarding reads them from `data` again.
         verification_services: (json.updates.verification_services ?? []).map((service) => ({ ...service })),
+        planner_enabled: json.updates.planner_enabled ?? 'yes',
+        planner_max_batch: json.updates.planner_max_batch ?? '10',
+        planner_window: json.updates.planner_window ?? '',
       });
     } else if (name === 'brain') {
       const { backend, base_url, model, timeout = '', max_input_chars = '' } = json.brain;
@@ -147,6 +150,9 @@
     verification_probe: 'yes',
     verification_logs: 'yes',
     verification_services: [],
+    planner_enabled: 'yes',
+    planner_max_batch: '10',
+    planner_window: '',
     digest_at: '',
     language: 'en',
     self_update_check: 'no',
@@ -326,6 +332,9 @@
         verification_restarts: updates.verification_restarts,
         verification_probe: updates.verification_probe,
         verification_logs: updates.verification_logs,
+        planner_enabled: updates.planner_enabled,
+        planner_max_batch: String(updates.planner_max_batch ?? ''),
+        planner_window: updates.planner_window,
         ...Object.fromEntries(
           (updates.verification_services ?? []).map((service) => [
             `auto_rollback_service:${service.key}`,
@@ -556,6 +565,22 @@
             </div>
           {/each}
         {/if}
+        <h3>{t('settings.planner.title')}</h3>
+        <p class="note">{t('settings.planner.note')}</p>
+        <div class="f">
+          <label for="planner_enabled">{t('settings.planner.enabled')}</label>
+          <Toggle id="planner_enabled" bind:value={updates.planner_enabled} />
+        </div>
+        <div class="f">
+          <label for="planner_max_batch">{t('settings.planner.maxBatch')}</label>
+          <input id="planner_max_batch" name="planner_max_batch" type="number" min="1" max="50" step="1" inputmode="numeric" bind:value={updates.planner_max_batch} />
+          <span class="note">{t('settings.planner.maxBatchNote')}</span>
+        </div>
+        <div class="f">
+          <label for="planner_window">{t('settings.planner.window')}</label>
+          <input id="planner_window" name="planner_window" type="time" bind:value={updates.planner_window} />
+          <span class="note">{t('settings.planner.windowNote')}</span>
+        </div>
         <div class="f">
           <label for="digest_at">{t('settings.updates.digestAt')}</label>
           {#if managed('digest_at')}<span class="pill warn">{t('settings.managed')}</span>{/if}

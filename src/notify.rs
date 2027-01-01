@@ -181,6 +181,30 @@ pub async fn verification(app: &App, u: &Update) -> Result<()> {
     send(app, s.notify_verification_degraded_title, &message, 4, &format!("/update/{}", u.id)).await
 }
 
+/// A whole approved batch stopped on a failed step: say so, since it may
+/// have run while nobody was looking. The rollback offer is on Home.
+pub async fn batch_failed(app: &App, applied: usize, remaining: usize, error: &str) -> Result<()> {
+    let message = fill(
+        s().notify_batch_failed,
+        &[
+            ("applied", applied.to_string()),
+            ("remaining", remaining.to_string()),
+            ("error", error.to_string()),
+        ],
+    );
+    send(app, s().notify_batch_failed_title, &message, 4, "/").await
+}
+
+/// The scheduled window arrived but revalidation dropped every step: the
+/// approval ran nothing, and the owner hears why instead of silence.
+pub async fn batch_dropped(app: &App, dropped: usize) -> Result<()> {
+    let message = fill(
+        s().notify_batch_dropped,
+        &[("dropped", dropped.to_string())],
+    );
+    send(app, s().notify_batch_dropped_title, &message, 4, "/").await
+}
+
 /// The backup job reported an error, yet left a recent dump of the service being updated.
 pub async fn backup_incomplete(app: &App, u: &Update) -> Result<()> {
     let message = fill(s().notify_backup_incomplete, &[("name", name(&u.key).to_string())]);

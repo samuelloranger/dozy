@@ -178,6 +178,9 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Reply {
             "verification_probe": if app.config().verification_probe { "yes" } else { "no" },
             "verification_logs": if app.config().verification_logs { "yes" } else { "no" },
             "verification_services": verification_services,
+            "planner_enabled": if app.config().planner_enabled { "yes" } else { "no" },
+            "planner_max_batch": app.config().planner_max_batch.to_string(),
+            "planner_window": app.config().planner_window.as_deref().unwrap_or(""),
             "digest_at": app.config().digest_at,
             "language": app.config().language,
             "self_update_check": if app.config().self_update_check { "yes" } else { "no" },
@@ -284,6 +287,17 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
             _ => return invalid(s().err_verification_log_errors),
         }
     };
+    // Planner settings (#18), Settings page only. Absent fields (an older
+    // page) leave the stored values alone.
+    let planner_max_batch = field(&form, "planner_max_batch");
+    let planner_max_batch = if planner_max_batch.is_empty() {
+        None
+    } else {
+        match planner_max_batch.parse::<i64>() {
+            Ok(value) if (1..=50).contains(&value) => Some(value),
+            _ => return invalid(s().err_planner_max_batch),
+        }
+    };
     let mut pairs = vec![
         ("update_at", toml::Value::from(field(&form, "update_at"))),
         ("digest_at", toml::Value::from(field(&form, "digest_at"))),
@@ -291,6 +305,15 @@ pub(super) async fn save_updates(State(app): State<Arc<App>>, headers: HeaderMap
         ("min_age", toml::Value::from(field(&form, "min_age"))),
         ("risk_threshold", toml::Value::from(threshold)),
     ];
+    if form.contains_key("planner_enabled") {
+        pairs.push(("planner_enabled", toml::Value::from(field(&form, "planner_enabled") == "yes")));
+    }
+    if let Some(value) = planner_max_batch {
+        pairs.push(("planner_max_batch", toml::Value::from(value)));
+    }
+    if form.contains_key("planner_window") {
+        pairs.push(("planner_window", toml::Value::from(field(&form, "planner_window"))));
+    }
     if form.contains_key("auto_rollback") {
         pairs.push(("auto_rollback", toml::Value::from(field(&form, "auto_rollback") == "yes")));
     }

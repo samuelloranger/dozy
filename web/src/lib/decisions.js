@@ -27,6 +27,7 @@ const ACTIONS = [
   'pin',
   'unpin',
   'verification',
+  'plan',
 ];
 
 const ACTORS = ['human', 'auto', 'brain', 'system', 'cli', 'webhook'];
@@ -63,6 +64,12 @@ const REASONS = [
   'skip this version',
   'snooze expired',
   'snooze expired, superseded by a newer update',
+  'approved batch',
+  'batch approved for window',
+  'batch cancelled',
+  'batch rescheduled',
+  'batch step dropped',
+  'batch rollback',
 ];
 
 const GUARDS = [...REASONS, 'stateful service', 'excluded lane'];
@@ -106,6 +113,7 @@ export const ACTION_FILTERS = [
   'pin',
   'rollback',
   'verification',
+  'plan',
   'deploy',
   'settings_change',
 ];

@@ -251,5 +251,12 @@
   "settings.verification.services": "Automatic rollback, per service",
   "settings.verification.servicesNote": "Off by default for every service. When on, a degraded or failed verification rolls that service back on its own — stateless services only, never the never lane, only updates Dozy applied.",
   "settings.verification.servicesEmpty": "No service seen yet. Services appear here once Dozy watches them.",
-  "settings.verification.stateful": "Has data: never automatic"
+  "settings.verification.stateful": "Has data: never automatic",
+  "settings.planner.title": "Smart planner",
+  "settings.planner.note": "Proposes an ordered batch of safe waiting updates on Home, with a maintenance window suggested from your apply and snooze times. A plan is a proposal: nothing applies without your approval, and risky, major, stateful, pinned and never-lane updates stay out.",
+  "settings.planner.enabled": "Propose batches",
+  "settings.planner.maxBatch": "Most updates per batch",
+  "settings.planner.maxBatchNote": "Between 1 and 50. The rest wait for the next plan, with the reason named.",
+  "settings.planner.window": "Preferred window",
+  "settings.planner.windowNote": "Leave empty to let Dozy suggest one from your habits. You can still edit it on Home for each batch."
 }

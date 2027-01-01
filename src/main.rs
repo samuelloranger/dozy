@@ -11,6 +11,7 @@ mod i18n;
 mod notes;
 mod notify;
 mod observe;
+mod planner;
 mod policy;
 mod push;
 mod registry;
