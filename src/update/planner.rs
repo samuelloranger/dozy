@@ -423,6 +423,12 @@ async fn run(
     last
 }
 
+/// How long past its window a scheduled batch may still run. Dozy down
+/// over a weekend must not fire Friday's approval on Monday morning: the
+/// approval expires, journaled and notified like a dropped batch, and the
+/// owner approves a fresh plan instead.
+const SCHEDULED_EXPIRY: i64 = 24 * 3600;
+
 /// Runs the scheduled batch when its window arrives. Claimed by clearing
 /// it first, so a crash mid-batch never replays it. Steps the fresh plan
 /// no longer proposes are dropped and journaled, never forced.
@@ -435,6 +441,30 @@ pub async fn run_due(app: &App) -> Result<()> {
         return Ok(());
     }
     app.store.set_meta(SCHEDULED_KEY, "")?;
+    if entry.at < now() - SCHEDULED_EXPIRY {
+        let actor = Actor::human(entry.actor_name.clone());
+        for id in &entry.ids {
+            if let Some(u) = app.store.update(*id)? {
+                journal(
+                    app,
+                    NewDecision::new(action::PLAN, actor.clone())
+                        .update(*id, &u.key)
+                        .reason("batch window expired"),
+                );
+            }
+        }
+        let outcome = LastOutcome {
+            at: now(),
+            dropped: entry.ids.clone(),
+            ..Default::default()
+        };
+        persist_outcome(&app.store, &outcome);
+        eprintln!("planner: scheduled batch expired: {:?}", entry.ids);
+        if let Err(e) = notify::batch_dropped(app, entry.ids.len()).await {
+            eprintln!("planner: notification failed: {e:#}");
+        }
+        return Ok(());
+    }
     let actor = Actor::human(entry.actor_name.clone());
     let proposal = match propose(app).await {
         Ok(proposal) => proposal,
@@ -514,11 +544,19 @@ pub fn next_window(at: &str) -> Result<i64> {
     } else {
         today + chrono::Duration::days(1)
     };
-    Ok(naive
+    // A window inside the spring-forward gap does not exist that day:
+    // resolve to the same time the next day instead of refusing the
+    // approval outright once a year.
+    let resolved = naive
         .and_local_timezone(chrono::Local)
         .earliest()
-        .context("window does not exist in this timezone")?
-        .timestamp())
+        .or_else(|| {
+            (naive + chrono::Duration::days(1))
+                .and_local_timezone(chrono::Local)
+                .earliest()
+        })
+        .context("window does not exist in this timezone")?;
+    Ok(resolved.timestamp())
 }
 
 #[cfg(test)]

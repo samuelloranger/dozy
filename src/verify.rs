@@ -203,7 +203,23 @@ pub fn count_log_errors(text: &str) -> (i64, Vec<String>) {
     let mut samples = Vec::new();
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("no error") || lower.contains("0 errors") || lower.contains("error-free") {
+        // Healthy lines that merely mention errors: a zero count in any of
+        // its spellings, or an explicit absence. Counting these would
+        // degrade every service that reports its own clean bill of health.
+        if [
+            "no error",
+            "0 errors",
+            "errors=0",
+            "errors: 0",
+            "error_count=0",
+            "error_count: 0",
+            "without error",
+            "error-free",
+            "error free",
+        ]
+        .iter()
+        .any(|clean| lower.contains(clean))
+        {
             continue;
         }
         if ERROR_MARKERS.iter().any(|marker| lower.contains(marker)) {
@@ -378,5 +394,8 @@ mod tests {
         assert_eq!(count, 3);
         assert_eq!(samples.len(), 3);
         assert!(samples[0].contains("connection refused"));
+        // A service reporting its own zero error count stays clean.
+        let clean = "health ok errors=0\nerror_count: 0\nfinished without errors\nerror-free startup\n";
+        assert_eq!(count_log_errors(clean).0, 0);
     }
 }

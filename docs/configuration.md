@@ -23,7 +23,9 @@ The Settings page is split into tabs (Updates, Summarizer,
 Notifications, Webhooks, General, Dozy version, Advanced); `#brain`-style deep links
 still open the right tab.
 
-Environment overrides beat the database: `DOZY_<SETTING>` for every scalar setting
+Environment overrides beat the database: `DOZY_<SETTING>` for the scalar settings listed here.
+The planner and verification settings are deliberately Settings-page only, with no
+environment form
 (`DOZY_UPDATE_AT`, `DOZY_DEFAULT_LANE`, `DOZY_LANGUAGE`, `DOZY_STACKS_DIR`,
 `DOZY_CHECKPOINTS` comma-separated, `DOZY_SELF_UPDATE_CHECK`/`DOZY_AUTO_ROLLBACK`
 as booleans, `DOZY_NTFY_URL`, `DOZY_NTFY_TOPIC`, `DOZY_BRAIN_BACKEND`,

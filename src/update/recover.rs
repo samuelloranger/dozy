@@ -55,7 +55,9 @@ pub async fn recover(app: &App, u: &Update, current: Option<&Container>) -> Resu
         failed.verify_at = Some(now());
         failed.verify_window_seconds = Some(app.config().verification_window_seconds());
         failed.verify_recommend_rollback = false;
-        let _ = app.store.save_verification(&failed);
+        if let Err(e) = app.store.save_verification(&failed) {
+            eprintln!("verification verdict of {}: {e:#}", failed.key);
+        }
     }
     journal(app, NewDecision::new(action::APPLY_FAILED, Actor::system()).update(u.id, &u.key).reason("interrupted"));
     if let Err(e) = &restored {

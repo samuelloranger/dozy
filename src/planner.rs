@@ -301,15 +301,18 @@ pub fn build(candidates: &[Candidate], max_batch: usize, risk_threshold: i64) ->
             reasons.get_mut(&c.id).unwrap().push("batch full");
             continue;
         }
+        // A dependency listed twice, or on itself, is Compose noise: the
+        // step names each predecessor once and never itself.
+        let mut after: Vec<String> = Vec::new();
+        for dep in &c.depends_on {
+            if dep != &c.key && admitted_keys.contains(dep.as_str()) && !after.contains(dep) {
+                after.push(dep.clone());
+            }
+        }
         batch.push(Step {
             id: c.id,
             key: c.key.clone(),
-            after: c
-                .depends_on
-                .iter()
-                .filter(|dep| admitted_keys.contains(dep.as_str()))
-                .cloned()
-                .collect(),
+            after,
             restarts: if c.restarts.is_empty() {
                 vec![c.key.clone()]
             } else {
@@ -541,6 +544,15 @@ mod tests {
         assert_eq!(keys, ["shop/cache", "shop/db", "shop/app"]);
         assert_eq!(plan.batch[2].after, ["shop/db", "shop/cache"]);
         assert!(plan.excluded.is_empty());
+    }
+
+    #[test]
+    fn a_duplicated_or_self_dependency_is_named_once() {
+        let mut app = candidate(2, "shop/app");
+        app.depends_on = vec!["shop/db".into(), "shop/db".into(), "shop/app".into()];
+        let plan = build(&[app, candidate(1, "shop/db")], 10, 60);
+        assert_eq!(plan.batch.len(), 2);
+        assert_eq!(plan.batch[1].after, ["shop/db"]);
     }
 
     #[test]
