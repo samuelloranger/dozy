@@ -196,7 +196,7 @@ const ERROR_MARKERS: [&str; 8] = [
 
 /// Counts error-looking lines in recent logs and keeps a few as evidence.
 /// Deliberately simple and deterministic: a spike is a count, not a model.
-// shortcut: substring match, so `errors=0` or `/api/errors` count too; that is
+// shortcut: substring match, so `errors=1` or `/api/errors` count too; that is
 // why a spike only recommends. Tighten if log-only verdicts prove noisy.
 pub fn count_log_errors(text: &str) -> (i64, Vec<String>) {
     let mut count = 0i64;
@@ -206,20 +206,14 @@ pub fn count_log_errors(text: &str) -> (i64, Vec<String>) {
         // Healthy lines that merely mention errors: a zero count in any of
         // its spellings, or an explicit absence. Counting these would
         // degrade every service that reports its own clean bill of health.
-        if [
-            "no error",
-            "0 errors",
-            "errors=0",
-            "errors: 0",
-            "error_count=0",
-            "error_count: 0",
-            "without error",
-            "error-free",
-            "error free",
-        ]
-        .iter()
-        .any(|clean| lower.contains(clean))
-        {
+        let healthy = lower.contains("no error")
+            || lower.contains("without error")
+            || lower.contains("error-free")
+            || lower.contains("error free")
+            || zero_errors_before(&lower)
+            || zero_count(&lower, "errors")
+            || zero_count(&lower, "error_count");
+        if healthy {
             continue;
         }
         if ERROR_MARKERS.iter().any(|marker| lower.contains(marker)) {
@@ -230,6 +224,40 @@ pub fn count_log_errors(text: &str) -> (i64, Vec<String>) {
         }
     }
     (count, samples)
+}
+
+/// Matches `0 errors` as a zero count, not the tail of `10 errors`.
+fn zero_errors_before(lower: &str) -> bool {
+    let needle = "0 errors";
+    let mut rest = lower;
+    while let Some(at) = rest.find(needle) {
+        if at == 0 || !rest.as_bytes()[at - 1].is_ascii_digit() {
+            return true;
+        }
+        rest = &rest[at + needle.len()..];
+    }
+    false
+}
+
+/// True when `key=0` or `key: 0` appears, ignoring whitespace and quotes so
+/// JSON (`"errors": 0`) and spaced (`errors = 0`) spellings count too.
+fn zero_count(line: &str, key: &str) -> bool {
+    let compact: String = line
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '"')
+        .collect();
+    for sep in ['=', ':'] {
+        let needle = format!("{key}{sep}0");
+        let mut rest = compact.as_str();
+        while let Some(at) = rest.find(&needle) {
+            let after = &rest[at + needle.len()..];
+            if after.as_bytes().first().is_none_or(|b| !b.is_ascii_digit()) {
+                return true;
+            }
+            rest = after;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -395,7 +423,10 @@ mod tests {
         assert_eq!(samples.len(), 3);
         assert!(samples[0].contains("connection refused"));
         // A service reporting its own zero error count stays clean.
-        let clean = "health ok errors=0\nerror_count: 0\nfinished without errors\nerror-free startup\n";
+        let clean = "health ok errors=0\nerrors:0\nerror_count: 0\nerror_count:0\nerrors = 0\n{\"errors\": 0}\nfinished without errors\nerror-free startup\n";
         assert_eq!(count_log_errors(clean).0, 0);
+        // Zero counts embedded in a non-zero number or count still count as errors.
+        assert_eq!(count_log_errors("ERROR: 10 errors while loading").0, 1);
+        assert_eq!(count_log_errors("error level high errors:10").0, 1);
     }
 }

@@ -58,6 +58,7 @@ async fn plan_json(app: &App) -> anyhow::Result<Value> {
                 "error": outcome.error,
                 "remaining": outcome.remaining,
                 "dropped": outcome.dropped,
+                "expired": outcome.expired,
                 "rollback": rollback,
             })
         }

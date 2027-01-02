@@ -69,6 +69,7 @@ const REASONS = [
   'batch cancelled',
   'batch rescheduled',
   'batch step dropped',
+  'batch window expired',
   'batch rollback',
 ];
 

@@ -45,6 +45,9 @@ pub struct LastOutcome {
     /// because an earlier step failed.
     #[serde(default)]
     pub dropped: Vec<i64>,
+    /// The approval missed its window and expired without a recheck.
+    #[serde(default)]
+    pub expired: bool,
 }
 
 const SCHEDULED_KEY: &str = "planner_scheduled";
@@ -414,6 +417,7 @@ async fn run(
         error: outcome.error,
         remaining: outcome.remaining,
         dropped,
+        ..Default::default()
     };
     persist_outcome(&app.store, &last);
     app.planner_running
@@ -425,9 +429,43 @@ async fn run(
 
 /// How long past its window a scheduled batch may still run. Dozy down
 /// over a weekend must not fire Friday's approval on Monday morning: the
-/// approval expires, journaled and notified like a dropped batch, and the
-/// owner approves a fresh plan instead.
+/// approval expires, journaled and notified as expired, and the owner
+/// approves a fresh plan instead.
 const SCHEDULED_EXPIRY: i64 = 24 * 3600;
+
+fn past_expiry(at: i64, now: i64) -> bool {
+    at < now - SCHEDULED_EXPIRY
+}
+
+fn expired_outcome(at: i64, ids: &[i64]) -> LastOutcome {
+    LastOutcome {
+        at,
+        dropped: ids.to_vec(),
+        expired: true,
+        ..Default::default()
+    }
+}
+
+async fn expire(app: &App, entry: &Scheduled) -> Result<()> {
+    let actor = Actor::human(entry.actor_name.clone());
+    for id in &entry.ids {
+        if let Some(u) = app.store.update(*id)? {
+            journal(
+                app,
+                NewDecision::new(action::PLAN, actor.clone())
+                    .update(*id, &u.key)
+                    .reason("batch window expired"),
+            );
+        }
+    }
+    let outcome = expired_outcome(now(), &entry.ids);
+    persist_outcome(&app.store, &outcome);
+    eprintln!("planner: scheduled batch expired: {:?}", entry.ids);
+    if let Err(e) = notify::batch_expired(app, entry.ids.len()).await {
+        eprintln!("planner: notification failed: {e:#}");
+    }
+    Ok(())
+}
 
 /// Runs the scheduled batch when its window arrives. Claimed by clearing
 /// it first, so a crash mid-batch never replays it. Steps the fresh plan
@@ -441,27 +479,14 @@ pub async fn run_due(app: &App) -> Result<()> {
         return Ok(());
     }
     app.store.set_meta(SCHEDULED_KEY, "")?;
-    if entry.at < now() - SCHEDULED_EXPIRY {
-        let actor = Actor::human(entry.actor_name.clone());
-        for id in &entry.ids {
-            if let Some(u) = app.store.update(*id)? {
-                journal(
-                    app,
-                    NewDecision::new(action::PLAN, actor.clone())
-                        .update(*id, &u.key)
-                        .reason("batch window expired"),
-                );
+    if past_expiry(entry.at, now()) {
+        if let Err(e) = expire(app, &entry).await {
+            // Nothing was run or journaled past the failing step: put the
+            // approval back so the next tick retries instead of losing it.
+            if let Ok(text) = serde_json::to_string(&entry) {
+                let _ = app.store.set_meta(SCHEDULED_KEY, &text);
             }
-        }
-        let outcome = LastOutcome {
-            at: now(),
-            dropped: entry.ids.clone(),
-            ..Default::default()
-        };
-        persist_outcome(&app.store, &outcome);
-        eprintln!("planner: scheduled batch expired: {:?}", entry.ids);
-        if let Err(e) = notify::batch_dropped(app, entry.ids.len()).await {
-            eprintln!("planner: notification failed: {e:#}");
+            return Err(e);
         }
         return Ok(());
     }
@@ -536,10 +561,20 @@ pub async fn run_due(app: &App) -> Result<()> {
 /// Resolves a local `HH:MM` window to its next occurrence (today if still
 /// ahead, otherwise tomorrow).
 pub fn next_window(at: &str) -> Result<i64> {
-    let time = chrono::NaiveTime::parse_from_str(at, "%H:%M").context("window must be HH:MM")?;
     let local = chrono::Local::now();
-    let today = local.date_naive().and_time(time);
-    let naive = if today > local.naive_local() {
+    next_window_from(at, local.naive_local(), |naive| {
+        naive.and_local_timezone(chrono::Local).map(|dt| dt.timestamp())
+    })
+}
+
+fn next_window_from(
+    at: &str,
+    local_now: chrono::NaiveDateTime,
+    resolve: impl Fn(chrono::NaiveDateTime) -> chrono::LocalResult<i64>,
+) -> Result<i64> {
+    let time = chrono::NaiveTime::parse_from_str(at, "%H:%M").context("window must be HH:MM")?;
+    let today = local_now.date().and_time(time);
+    let naive = if today > local_now {
         today
     } else {
         today + chrono::Duration::days(1)
@@ -547,16 +582,10 @@ pub fn next_window(at: &str) -> Result<i64> {
     // A window inside the spring-forward gap does not exist that day:
     // resolve to the same time the next day instead of refusing the
     // approval outright once a year.
-    let resolved = naive
-        .and_local_timezone(chrono::Local)
+    resolve(naive)
         .earliest()
-        .or_else(|| {
-            (naive + chrono::Duration::days(1))
-                .and_local_timezone(chrono::Local)
-                .earliest()
-        })
-        .context("window does not exist in this timezone")?;
-    Ok(resolved.timestamp())
+        .or_else(|| resolve(naive + chrono::Duration::days(1)).earliest())
+        .context("window does not exist in this timezone")
 }
 
 #[cfg(test)]
@@ -584,6 +613,7 @@ mod tests {
         let old = read_outcome(&store).unwrap().unwrap();
         assert_eq!(old.applied, [2]);
         assert!(old.dropped.is_empty());
+        assert!(!old.expired);
         // A whole batch dropped at its window: persisted, then dismissed once.
         persist_outcome(
             &store,
@@ -600,5 +630,46 @@ mod tests {
         assert!(read_outcome(&store).unwrap().is_none());
         assert!(!dismiss_stored_outcome(&store).unwrap());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn an_expired_outcome_is_marked_expired() {
+        let (store, path) = store("expired-outcome");
+        let outcome = expired_outcome(9, &[4, 5]);
+        assert!(outcome.expired);
+        persist_outcome(&store, &outcome);
+        let read = read_outcome(&store).unwrap().unwrap();
+        assert!(read.expired);
+        assert_eq!(read.dropped, [4, 5]);
+        assert!(read.applied.is_empty() && read.failed.is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_scheduled_batch_expires_only_after_a_full_day() {
+        assert!(!past_expiry(1_000, 1_000 + SCHEDULED_EXPIRY));
+        assert!(past_expiry(1_000, 1_001 + SCHEDULED_EXPIRY));
+    }
+
+    #[test]
+    fn a_window_in_the_spring_forward_gap_moves_to_the_next_day() {
+        let now = chrono::NaiveDate::from_ymd_opt(2027, 3, 14)
+            .unwrap()
+            .and_hms_opt(1, 0, 0)
+            .unwrap();
+        let day = now.date();
+        let next_day = chrono::NaiveDate::from_ymd_opt(2027, 3, 15)
+            .unwrap()
+            .and_hms_opt(2, 30, 0)
+            .unwrap();
+        let at = next_window_from("02:30", now, |naive| {
+            if naive.date() == day {
+                chrono::LocalResult::None
+            } else {
+                chrono::LocalResult::Single(naive.and_utc().timestamp())
+            }
+        })
+        .unwrap();
+        assert_eq!(at, next_day.and_utc().timestamp());
     }
 }

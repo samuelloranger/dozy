@@ -31,6 +31,7 @@
         // The batch we were following landed: say how, and let Home catch up.
         const outcome = json.last_outcome;
         if (outcome?.failed) toast(t('planner.toast_failed'), 'error');
+        else if (outcome?.expired) toast(t('planner.toast_expired'), 'error');
         else if (outcome && outcome.applied.length === 0 && outcome.dropped?.length)
           toast(t('planner.toast_dropped'), 'error');
         else toast(t('planner.toast_applied'));
@@ -178,7 +179,11 @@
           {t('planner.outcome_applied', { applied: outcome.applied.length })}
         </p>
       {/if}
-      {#if outcome.dropped?.length}
+      {#if outcome.expired && outcome.dropped?.length}
+        <p class="planner-outcome planner-outcome-dropped" role="status">
+          {t('planner.outcome_expired', { count: outcome.dropped.length })}
+        </p>
+      {:else if outcome.dropped?.length}
         <p class="planner-outcome planner-outcome-dropped" role="status">
           {t('planner.outcome_dropped', { count: outcome.dropped.length })}
         </p>

@@ -98,6 +98,8 @@ strings! {
     notify_batch_failed: "The approved batch applied {applied} updates, then the next step failed: {error}. {remaining} never ran; rollbacks are on Home.", "Le lot approuvé a appliqué {applied} mises à jour, puis l’étape suivante a échoué : {error}. {remaining} n’ont jamais roulé ; les retours arrière sont sur l’accueil.";
     notify_batch_dropped_title: "Dozy: a batch ran nothing", "Dozy : un lot n’a rien appliqué";
     notify_batch_dropped: "The approved batch reached its window, but rechecking dropped all {dropped} steps: the plan had moved on, so nothing ran. The outcome is on Home.", "Le lot approuvé a atteint sa fenêtre, mais la revérification a retiré les {dropped} étapes : le plan avait changé, rien n’a roulé. Le résultat est sur l’accueil.";
+    notify_batch_expired_title: "Dozy: a batch expired", "Dozy : un lot a expiré";
+    notify_batch_expired: "The approved batch ({dropped} updates) missed its window by more than a day and expired without running. Approve a fresh plan from Home.", "Le lot approuvé ({dropped} mises à jour) a manqué sa fenêtre de plus d’une journée et a expiré sans rouler. Approuve un nouveau plan depuis l’accueil.";
     notify_verification_degraded_title: "Dozy: an update looks degraded", "Dozy : une mise à jour semble dégradée";
     notify_verification_degraded: "{name} {version} : {reason}.", "{name} {version} : {reason}.";
     notify_backup_incomplete_title: "Dozy: incomplete backup", "Dozy : sauvegarde incomplète";

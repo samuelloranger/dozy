@@ -23,9 +23,7 @@ The Settings page is split into tabs (Updates, Summarizer,
 Notifications, Webhooks, General, Dozy version, Advanced); `#brain`-style deep links
 still open the right tab.
 
-Environment overrides beat the database: `DOZY_<SETTING>` for the scalar settings listed here.
-The planner and verification settings are deliberately Settings-page only, with no
-environment form
+Environment overrides beat the database: `DOZY_<SETTING>` for the scalar settings listed here
 (`DOZY_UPDATE_AT`, `DOZY_DEFAULT_LANE`, `DOZY_LANGUAGE`, `DOZY_STACKS_DIR`,
 `DOZY_CHECKPOINTS` comma-separated, `DOZY_SELF_UPDATE_CHECK`/`DOZY_AUTO_ROLLBACK`
 as booleans, `DOZY_NTFY_URL`, `DOZY_NTFY_TOPIC`, `DOZY_BRAIN_BACKEND`,
@@ -33,6 +31,8 @@ as booleans, `DOZY_NTFY_URL`, `DOZY_NTFY_TOPIC`, `DOZY_BRAIN_BACKEND`,
 `DOZY_BRAIN_MAX_INPUT_CHARS`, and the bootstrap `DOZY_LISTEN`, `DOZY_DATA_DIR`,
 `DOZY_AUTH_HEADER`, `DOZY_PUBLIC_URL`, `DOZY_INTERVAL`, `DOZY_DIGEST_AT`,
 `DOZY_HEARTBEAT_URL`, `DOZY_MIN_AGE`, `DOZY_BACKUP_DIR`, `DOZY_BACKUP_MAX_AGE`).
+The planner and verification settings are deliberately Settings-page only, with no
+environment form.
 Secret values can come from `DOZY_NTFY_TOKEN`, `DOZY_GITHUB_TOKEN` (or legacy
 `GITHUB_TOKEN`), `DOZY_PROXY_SECRET` and `DOZY_BRAIN_API_KEY`. Anything the
 environment manages is badged "Managed by environment" in the page and its field is

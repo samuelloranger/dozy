@@ -205,6 +205,15 @@ pub async fn batch_dropped(app: &App, dropped: usize) -> Result<()> {
     send(app, s().notify_batch_dropped_title, &message, 4, "/").await
 }
 
+/// The approval missed its window by more than a day and expired without running.
+pub async fn batch_expired(app: &App, dropped: usize) -> Result<()> {
+    let message = fill(
+        s().notify_batch_expired,
+        &[("dropped", dropped.to_string())],
+    );
+    send(app, s().notify_batch_expired_title, &message, 4, "/").await
+}
+
 /// The backup job reported an error, yet left a recent dump of the service being updated.
 pub async fn backup_incomplete(app: &App, u: &Update) -> Result<()> {
     let message = fill(s().notify_backup_incomplete, &[("name", name(&u.key).to_string())]);
