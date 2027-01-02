@@ -71,7 +71,7 @@ pub(super) async fn webhook(
 pub(super) async fn health(State(app): State<Arc<App>>) -> Response {
     let interval = crate::config::duration(&app.config().interval).map_or(30, |d| d.as_secs() as i64);
     // A long recreation holds the observer back: leave room for it.
-    let limit = (interval * 10).max(900);
+    let limit = interval.saturating_mul(10).max(900);
     match app.store.meta("last_event_at").ok().flatten().and_then(|v| v.parse::<i64>().ok()) {
         Some(at) if now() - at > limit => {
             (StatusCode::SERVICE_UNAVAILABLE, format!("no cycle for {} s", now() - at)).into_response()

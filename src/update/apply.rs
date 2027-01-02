@@ -105,29 +105,17 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool, batch_reas
     if docker::image(&u.to_image).await.is_err() {
         docker::pull(u.target_digest.as_deref().context("the image is gone and its digest unknown")?).await?;
     }
+    // Everything is re-read after the fetch: a pin, a lane moved to `never`,
+    // an ignore, a backup that went stale, a stop, or a container changed by
+    // someone else while the image was pulled must still stop the apply. A
+    // skip or a snooze is caught by the guarded claim below.
+    let (u, containers) = preflight(app, id).await?;
+    let c = containers.get(&u.key).ok_or_else(|| anyhow!("changed since"))?;
     docker::hold(&hold_name(&u.key), &u.from_image).await.context("keeping the previous image")?;
 
     let project = Project::from(c);
     let services = with_dependents(&containers, c);
     let change = Change { project: project.clone(), services: services.iter().map(|s| s.to_string()).collect() };
-    // The hard stops are re-read after the fetch, not only before it: a
-    // pin, a lane moved to `never`, an ignore, or a backup that went stale
-    // while the image was pulled must still stop the apply. A skip or a
-    // snooze is caught by the guarded claim below.
-    if super::pinned(app, &u.key)?.is_some() {
-        bail!("pinned");
-    }
-    let config = app.config();
-    let service = config.services.get(&u.key);
-    if c.opted_out
-        || service.is_some_and(|s| s.ignore)
-        || service.and_then(|s| s.lane).unwrap_or(config.default_lane) == Lane::Never
-    {
-        bail!("excluded");
-    }
-    if stateful(app, &u.key) && !backup_fresh(app, &u.key) {
-        bail!("no fresh backup");
-    }
     if !app.store.start_applying(id, &serde_json::to_string(&change)?, now())? {
         bail!("not waiting");
     }

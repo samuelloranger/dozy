@@ -156,6 +156,10 @@ pub fn duration(text: &str) -> Result<Duration> {
     let seconds = n
         .checked_mul(factor)
         .with_context(|| fill(s().err_bad_duration, &[("text", text.to_string())]))?;
+    // Consumers read the result as i64 seconds; refuse anything that would wrap.
+    if seconds > i64::MAX as u64 {
+        bail!("{}", fill(s().err_bad_duration, &[("text", text.to_string())]));
+    }
     Ok(Duration::from_secs(seconds))
 }
 
@@ -558,6 +562,11 @@ mod tests {
         assert!(duration("é").is_err());
         // Absurd magnitudes overflow into an error, not a wrap or a panic.
         assert!(duration("999999999999999999d").is_err());
+        assert!(duration("9223372036854775808s").is_err());
+        assert_eq!(
+            duration("9223372036854775807s").unwrap().as_secs(),
+            i64::MAX as u64
+        );
         assert_eq!(duration("0s").unwrap().as_secs(), 0);
     }
 
