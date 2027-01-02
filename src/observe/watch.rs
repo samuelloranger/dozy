@@ -34,12 +34,11 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
     // The verification window ends before the checkpoints do (10m vs 23h by
     // default): judge then, recommend, and keep watching for the final verdict.
     // No container (a `down`, or one set to ignore) is nothing to judge yet.
-    if c.is_some()
-        && u.verification_due()
-        && now - u.applied_at >= window
-        && verify_now(app, &mut u, c, &observation, now).await?
-    {
-        return Ok(()); // rolled back on its own; the row already says so
+    if c.is_some() && u.verification_due() && now - u.applied_at >= window {
+        let rolled_back = verify_now(app, &mut u, c, &observation, now).await?;
+        if rolled_back {
+            return Ok(()); // rolled back on its own; the row already says so
+        }
     }
     pass_checkpoints(app, &mut u, &observation, c, &checkpoints, grace, now)?;
     if u.next_checkpoint as usize >= checkpoints.len() {
@@ -179,29 +178,25 @@ async fn verify_now(
         seconds_since_apply: now - u.applied_at,
         window_seconds: verify::auto_rollback_deadline(config.verification_window_seconds(), interval, &assessment.reason),
     });
+    let mut rolled_back = false;
     if eligible {
         // The rollback path only accepts a decided update; a degraded one is
         // still watching, which it also accepts.
         match update::rollback_locked(app, u.id, &assessment.reason, Actor::auto()).await {
             Ok(()) => {
                 u.status = "rolled_back".into();
-                if assessment.verdict == verify::Verdict::Degraded
-                    && let Err(e) = notify::verification(app, u).await
-                {
-                    eprintln!("notification failed: {e:#}");
-                }
-                return Ok(true);
+                rolled_back = true;
             }
             Err(e) => eprintln!("rollback of {}: {e:#}", u.key),
         }
     }
-    if changed
+    if (rolled_back || changed)
         && assessment.verdict == verify::Verdict::Degraded
         && let Err(e) = notify::verification(app, u).await
     {
         eprintln!("notification failed: {e:#}");
     }
-    Ok(false)
+    Ok(rolled_back)
 }
 
 /// Records the failure, verifies it, undoes it when that is safe, and tells the owner.
