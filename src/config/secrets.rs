@@ -120,7 +120,7 @@ pub fn decrypt_content(path: &Path, content: &str) -> Result<String> {
     let plain = cipher
         .decrypt(&Nonce::from(nonce), ciphertext.as_ref())
         .map_err(|_| anyhow::anyhow!("decrypting {}: wrong or missing master.key?", path.display()))?;
-    Ok(String::from_utf8(plain).context("decrypted secret is not UTF-8")?)
+    String::from_utf8(plain).context("decrypted secret is not UTF-8")
 }
 
 /// Reads a secret file, decrypting when needed.

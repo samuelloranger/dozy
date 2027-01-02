@@ -34,10 +34,12 @@ pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, event
     // The verification window ends before the checkpoints do (10m vs 23h by
     // default): judge then, recommend, and keep watching for the final verdict.
     // No container (a `down`, or one set to ignore) is nothing to judge yet.
-    if c.is_some() && u.verification_due() && now - u.applied_at >= window {
-        if verify_now(app, &mut u, c, &observation, now).await? {
-            return Ok(()); // rolled back on its own; the row already says so
-        }
+    if c.is_some()
+        && u.verification_due()
+        && now - u.applied_at >= window
+        && verify_now(app, &mut u, c, &observation, now).await?
+    {
+        return Ok(()); // rolled back on its own; the row already says so
     }
     pass_checkpoints(app, &mut u, &observation, c, &checkpoints, grace, now)?;
     if u.next_checkpoint as usize >= checkpoints.len() {
@@ -183,20 +185,21 @@ async fn verify_now(
         match update::rollback_locked(app, u.id, &assessment.reason, Actor::auto()).await {
             Ok(()) => {
                 u.status = "rolled_back".into();
-                if assessment.verdict == verify::Verdict::Degraded {
-                    if let Err(e) = notify::verification(app, u).await {
-                        eprintln!("notification failed: {e:#}");
-                    }
+                if assessment.verdict == verify::Verdict::Degraded
+                    && let Err(e) = notify::verification(app, u).await
+                {
+                    eprintln!("notification failed: {e:#}");
                 }
                 return Ok(true);
             }
             Err(e) => eprintln!("rollback of {}: {e:#}", u.key),
         }
     }
-    if changed && assessment.verdict == verify::Verdict::Degraded {
-        if let Err(e) = notify::verification(app, u).await {
-            eprintln!("notification failed: {e:#}");
-        }
+    if changed
+        && assessment.verdict == verify::Verdict::Degraded
+        && let Err(e) = notify::verification(app, u).await
+    {
+        eprintln!("notification failed: {e:#}");
     }
     Ok(false)
 }
