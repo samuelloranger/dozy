@@ -532,7 +532,7 @@ pub fn merged_overlay(path: &Path, current: &toml::Table, change: toml::Table) -
 }
 
 pub fn parse_overlay(text: &str) -> Result<toml::Table> {
-    Ok(toml::from_str(text).context("parsing stored settings")?)
+    toml::from_str(text).context("parsing stored settings")
 }
 
 pub fn overlay_text(overlay: &toml::Table) -> Result<String> {

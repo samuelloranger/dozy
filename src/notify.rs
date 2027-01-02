@@ -371,9 +371,13 @@ pub fn compose(updates: &[Update], brain_on: bool) -> (String, String, u8) {
         }
         // What waits already says it; the rest says it when it is worth a look. The summary
         // is cut to make room, never the risk.
-        let risk = (u.status != "pending" && matches!(u.risk_assessment().level, Level::High | Level::Medium))
-            .then(|| format!(" — {}", risk_summary(u)))
-            .unwrap_or_default();
+        let risk = if u.status != "pending"
+            && matches!(u.risk_assessment().level, Level::High | Level::Medium)
+        {
+            format!(" — {}", risk_summary(u))
+        } else {
+            String::new()
+        };
         lines.push(clip(&line, 280_usize.saturating_sub(risk.chars().count()).max(40)) + &risk);
     }
     if ordered.len() > 10 {
@@ -425,6 +429,24 @@ pub async fn digest(app: &App, now: i64) -> Result<()> {
     send(app, &title, &message, priority, "/").await?;
     app.store.tags_announced()?;
     app.store.set_meta("last_digest_at", &now.to_string())
+}
+
+/// A pin expires within the week: remind before updates follow the lane again.
+pub async fn pin_expiring(app: &App, pin: &crate::store::Pin) -> Result<()> {
+    let message = fill(
+        s().notify_pin_expiring,
+        &[("name", name(&pin.key).to_string()), ("date", crate::update::date_of(pin.until))],
+    );
+    send(app, s().notify_pin_expiring_title, &message, 3, "/services").await
+}
+
+/// A newer Dozy exists. Notification only: applying waits for the owner's approval.
+pub async fn self_update_available(app: &App, tag: &str) -> Result<()> {
+    let message = fill(
+        s().notify_self_update,
+        &[("tag", tag.to_string()), ("current", crate::version::CURRENT.to_string())],
+    );
+    send(app, s().notify_self_update_title, &message, 3, "/settings").await
 }
 
 #[cfg(test)]
@@ -483,22 +505,4 @@ mod tests {
         assert!(text.contains("risk high (85/100)"), "{text}");
         assert!(text.contains("risk unknown"), "{text}");
     }
-}
-
-/// A pin expires within the week: remind before updates follow the lane again.
-pub async fn pin_expiring(app: &App, pin: &crate::store::Pin) -> Result<()> {
-    let message = fill(
-        s().notify_pin_expiring,
-        &[("name", name(&pin.key).to_string()), ("date", crate::update::date_of(pin.until))],
-    );
-    send(app, s().notify_pin_expiring_title, &message, 3, "/services").await
-}
-
-/// A newer Dozy exists. Notification only: applying waits for the owner's approval.
-pub async fn self_update_available(app: &App, tag: &str) -> Result<()> {
-    let message = fill(
-        s().notify_self_update,
-        &[("tag", tag.to_string()), ("current", crate::version::CURRENT.to_string())],
-    );
-    send(app, s().notify_self_update_title, &message, 3, "/settings").await
 }
