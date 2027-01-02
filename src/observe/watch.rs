@@ -15,7 +15,7 @@ fn stop_requested(previous: bool, events: &[Event], container_id: &str) -> bool 
 
 pub(super) async fn watch(app: &App, mut u: Update, c: Option<&Container>, events: &[Event], now: i64) -> Result<()> {
     let checkpoints = app.config().checkpoint_seconds()?;
-    let grace = crate::config::duration(&app.config().interval)?.as_secs() as i64 * 2 + 60;
+    let grace = (crate::config::duration(&app.config().interval)?.as_secs() as i64).saturating_mul(2).saturating_add(60);
     let window = app.config().verification_window_seconds();
 
     if let Some(c) = c {

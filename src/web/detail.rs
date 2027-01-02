@@ -231,15 +231,24 @@ pub(super) async fn force(
         return Ok(error(StatusCode::CONFLICT, s().api_not_waiting));
     }
     let ForceBody { reason: given, guards: shown } = body.map(|Json(b)| b).unwrap_or_default();
-    let guards = update::guards(&app, &u);
-    if guards.iter().any(|guard| !shown.iter().any(|seen| seen == guard)) {
-        return Ok(error(StatusCode::CONFLICT, s().api_guards_changed));
-    }
     let stale = app.config().backup_command.is_some() && update::stateful(&app, &u.key) && !update::backup_fresh(&app, &u.key);
     let allowed = if stale { update::waiting(&app, id).await } else { update::preflight(&app, id).await };
     if let Err(e) = allowed {
         update::not_applied(&app, id, actor, &e)?;
         return Ok(error(StatusCode::UNPROCESSABLE_ENTITY, reason(&format!("{e:#}"))));
+    }
+    // The guards are read after the checks above, on the fresh row: the
+    // signed decision must name every guard actually crossed, including
+    // one that appeared (notes read, risk raised) while preflight ran.
+    let Some(u) = app.store.update(id)? else {
+        return Ok(error(StatusCode::NOT_FOUND, s().api_unknown_update));
+    };
+    if !matches!(u.status.as_str(), "pending" | "held") {
+        return Ok(error(StatusCode::CONFLICT, s().api_not_waiting));
+    }
+    let guards = update::guards(&app, &u);
+    if guards.iter().any(|guard| !shown.iter().any(|seen| seen == guard)) {
+        return Ok(error(StatusCode::CONFLICT, s().api_guards_changed));
     }
     // With no guard left to cross, this is a plain apply.
     let signed = !guards.is_empty();
