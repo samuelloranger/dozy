@@ -28,12 +28,14 @@ describe('planner labels', () => {
       'planner.running',
       'planner.outcome_applied',
       'planner.outcome_dropped',
+      'planner.outcome_expired',
       'planner.dismiss',
       'planner.dialog_dismiss_title',
       'planner.dialog_dismiss_text',
       'planner.toast_started',
       'planner.toast_failed',
       'planner.toast_dropped',
+      'planner.toast_expired',
       'settings.planner.title',
       'settings.planner.enabled',
       'settings.planner.maxBatch',
@@ -41,6 +43,7 @@ describe('planner labels', () => {
       'decisions.action.plan',
       'decisions.reason.approved batch',
       'decisions.reason.batch approved for window',
+      'decisions.reason.batch window expired',
     ]) {
       expect(en[key], key).toBeTruthy();
       expect(fr[key], key).toBeTruthy();

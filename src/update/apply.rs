@@ -137,7 +137,9 @@ async fn apply_inner(app: &App, id: i64, actor: &Actor, signed: bool, batch_reas
             failed.verify_at = Some(now());
             failed.verify_window_seconds = Some(app.config().verification_window_seconds());
             failed.verify_recommend_rollback = false;
-            let _ = app.store.save_verification(&failed);
+            if let Err(e) = app.store.save_verification(&failed) {
+                eprintln!("verification verdict of {}: {e:#}", failed.key);
+            }
         }
         if let Some(u) = app.store.update(id)?
             && let Err(e) = notify::failure(app, &u).await

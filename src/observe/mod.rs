@@ -57,7 +57,9 @@ pub async fn tick(app: &App, now: i64) -> Result<()> {
                 u.verify_at = Some(now);
                 u.verify_window_seconds = Some(app.config().verification_window_seconds());
                 u.verify_recommend_rollback = false;
-                let _ = app.store.save_verification(&u);
+                if let Err(e) = app.store.save_verification(&u) {
+                    eprintln!("verification verdict of {}: {e:#}", u.key);
+                }
             }
             update::release_hold(&key).await;
         }
